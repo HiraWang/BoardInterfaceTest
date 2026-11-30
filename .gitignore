@@ -1,0 +1,13 @@
+build/
+out/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+*.exe
+*.obj
+*.o
+*.pdb
+*.user
+.vs/
+.vscode/
+.idea/
