@@ -68,6 +68,16 @@ TestResult TestRunner::runCase(const std::string& name, DeviceNode& a, DeviceNod
     return res;
 }
 
+// Fixed-width "<iface> <op> " prefix so test names line up across interfaces.
+static std::string head(const char* iface, const char* op) {
+    std::string s = iface;
+    if (s.size() < 5) s.resize(5, ' ');
+    s += ' ';
+    s += op;
+    if (s.size() < 12) s.resize(12, ' ');  // pad only, never truncate
+    return s;
+}
+
 static Status firstError(std::initializer_list<Status> list) {
     for (const Status& s : list)
         if (!s.ok()) return s;
@@ -90,7 +100,7 @@ void TestRunner::runI2c(std::vector<TestResult>& out) {
             const std::string tag = " @" + std::to_string(speed / 1000) + "k";
             auto setSpeed = [&]() { return firstError({d.master->i2cSetSpeed(speed), d.slave->i2cSetSpeed(speed)}); };
 
-            out.push_back(runCase("i2c write  " + dir + tag, *d.master, *d.slave, [&](int) {
+            out.push_back(runCase(head("i2c", "write") + dir + tag, *d.master, *d.slave, [&](int) {
                 Status s = setSpeed();
                 if (!s.ok()) return s;
                 Bytes payload = randomPayload();
@@ -103,7 +113,7 @@ void TestRunner::runI2c(std::vector<TestResult>& out) {
                 return expectEqual("slave received", payload, got.value);
             }));
 
-            out.push_back(runCase("i2c read   " + dir + tag, *d.master, *d.slave, [&](int) {
+            out.push_back(runCase(head("i2c", "read") + dir + tag, *d.master, *d.slave, [&](int) {
                 Status s = setSpeed();
                 if (!s.ok()) return s;
                 Bytes reply = randomPayload();
@@ -116,7 +126,7 @@ void TestRunner::runI2c(std::vector<TestResult>& out) {
 
             if (!nackDone) {
                 nackDone = true;
-                out.push_back(runCase("i2c nack   " + dir + tag, *d.master, *d.slave, [&](int) {
+                out.push_back(runCase(head("i2c", "nack") + dir + tag, *d.master, *d.slave, [&](int) {
                     Status s = setSpeed();
                     if (!s.ok()) return s;
                     s = d.slave->i2cSlaveArm(d.slaveAddr);
@@ -140,7 +150,7 @@ void TestRunner::runRs485(std::vector<TestResult>& out) {
 
     for (const Dir& d : dirs) {
         for (uint32_t baud : opt_.rs485Bauds) {
-            const std::string name = "rs485 send  " + d.tx->label() + "->" + d.rx->label() + " @" + std::to_string(baud);
+            const std::string name = head("rs485", "send") + d.tx->label() + "->" + d.rx->label() + " @" + std::to_string(baud);
             out.push_back(runCase(name, *d.tx, *d.rx, [&](int) {
                 Status s = firstError({d.tx->rs485Config(baud), d.rx->rs485Config(baud)});
                 if (!s.ok()) return s;
@@ -159,7 +169,7 @@ void TestRunner::runRs485(std::vector<TestResult>& out) {
 
 void TestRunner::runUsb(std::vector<TestResult>& out) {
     TestResult r;
-    r.name = "usb";
+    r.name = head("usb", "");
     r.outcome = Outcome::Skip;
     r.detail = dut_.usbSelfTest().describe();
     out.push_back(r);
@@ -171,7 +181,7 @@ std::vector<TestResult> TestRunner::run(const std::vector<Iface>& interfaces) {
     for (DeviceNode* n : {&arduino_, &dut_}) {
         auto p = n->ping();
         TestResult r;
-        r.name = "ping " + n->label();
+        r.name = head("ping", "") + n->label();
         r.iterations = 1;
         if (p.ok()) {
             r.detail = p.value;
