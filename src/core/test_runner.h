@@ -17,10 +17,10 @@ const char* toString(Iface i);
 const char* toString(Outcome o);
 
 struct TestOptions {
-    int iterations = 20;      // random payloads per case
-    uint32_t seed = 1;        // same seed -> same payload sequence
-    size_t maxPayload = 32;   // payload length is random in [1, maxPayload]
-    int timeoutMs = 500;      // wait for slave-side data
+    int iterations = 20;     // random payloads per case
+    uint32_t seed = 1;       // same seed -> same payload sequence
+    size_t maxPayload = 32;  // payload length is random in [1, maxPayload]
+    int timeoutMs = 500;     // wait for slave-side data
 
     uint8_t arduinoI2cAddr = 0x30;  // address the Arduino answers to when it is the slave
     uint8_t dutI2cAddr = 0x42;      // address the DUT answers to when it is the slave

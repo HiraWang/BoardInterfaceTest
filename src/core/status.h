@@ -18,14 +18,22 @@ enum class Err {
 
 inline const char* toString(Err e) {
     switch (e) {
-    case Err::Ok: return "OK";
-    case Err::Timeout: return "TIMEOUT";
-    case Err::Nack: return "NACK";
-    case Err::Protocol: return "PROTOCOL";
-    case Err::Io: return "IO";
-    case Err::Mismatch: return "MISMATCH";
-    case Err::NotSupported: return "NOT_SUPPORTED";
-    case Err::Device: return "DEVICE";
+        case Err::Ok:
+            return "OK";
+        case Err::Timeout:
+            return "TIMEOUT";
+        case Err::Nack:
+            return "NACK";
+        case Err::Protocol:
+            return "PROTOCOL";
+        case Err::Io:
+            return "IO";
+        case Err::Mismatch:
+            return "MISMATCH";
+        case Err::NotSupported:
+            return "NOT_SUPPORTED";
+        case Err::Device:
+            return "DEVICE";
     }
     return "?";
 }

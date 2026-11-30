@@ -22,15 +22,25 @@ Result<std::string> DeviceNode::ping() { return raw(proto::ping()); }
 Status DeviceNode::reset() { return raw(proto::reset()).status; }
 
 Status DeviceNode::i2cSetSpeed(uint32_t hz) { return raw(proto::i2cSpeed(hz)).status; }
-Status DeviceNode::i2cSlaveArm(uint8_t addr7, const Bytes& readReply) { return raw(proto::i2cSlaveArm(addr7, readReply)).status; }
-Result<Bytes> DeviceNode::i2cSlaveFetch(int timeoutMs) { return toBytes(raw(proto::i2cSlaveFetch(timeoutMs), timeoutMs)); }
-Status DeviceNode::i2cMasterWrite(uint8_t addr7, const Bytes& data) { return raw(proto::i2cMasterWrite(addr7, data)).status; }
-Result<Bytes> DeviceNode::i2cMasterRead(uint8_t addr7, size_t len) { return toBytes(raw(proto::i2cMasterRead(addr7, len))); }
+Status DeviceNode::i2cSlaveArm(uint8_t addr7, const Bytes& readReply) {
+    return raw(proto::i2cSlaveArm(addr7, readReply)).status;
+}
+Result<Bytes> DeviceNode::i2cSlaveFetch(int timeoutMs) {
+    return toBytes(raw(proto::i2cSlaveFetch(timeoutMs), timeoutMs));
+}
+Status DeviceNode::i2cMasterWrite(uint8_t addr7, const Bytes& data) {
+    return raw(proto::i2cMasterWrite(addr7, data)).status;
+}
+Result<Bytes> DeviceNode::i2cMasterRead(uint8_t addr7, size_t len) {
+    return toBytes(raw(proto::i2cMasterRead(addr7, len)));
+}
 
 Status DeviceNode::rs485Config(uint32_t baud) { return raw(proto::rs485Config(baud)).status; }
 Status DeviceNode::rs485RxArm() { return raw(proto::rs485RxArm()).status; }
 Status DeviceNode::rs485Send(const Bytes& data) { return raw(proto::rs485Send(data)).status; }
-Result<Bytes> DeviceNode::rs485RxFetch(int timeoutMs) { return toBytes(raw(proto::rs485RxFetch(timeoutMs), timeoutMs)); }
+Result<Bytes> DeviceNode::rs485RxFetch(int timeoutMs) {
+    return toBytes(raw(proto::rs485RxFetch(timeoutMs), timeoutMs));
+}
 
 Status DeviceNode::usbSelfTest() {
     return Status::fail(Err::NotSupported, "USB test is not defined yet (see docs/OPEN_ITEMS.md)");

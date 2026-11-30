@@ -36,8 +36,12 @@ inline std::string i2cSlaveArm(uint8_t a, const Bytes& readReply) {
 }
 // Returns the bytes the master wrote to us; ERR TIMEOUT if nothing arrived.
 inline std::string i2cSlaveFetch(int timeoutMs) { return "I2C_SLAVE_FETCH " + num(static_cast<uint32_t>(timeoutMs)); }
-inline std::string i2cMasterWrite(uint8_t a, const Bytes& data) { return "I2C_MASTER_WRITE " + addr(a) + " " + toHex(data); }
-inline std::string i2cMasterRead(uint8_t a, size_t len) { return "I2C_MASTER_READ " + addr(a) + " " + num(static_cast<uint32_t>(len)); }
+inline std::string i2cMasterWrite(uint8_t a, const Bytes& data) {
+    return "I2C_MASTER_WRITE " + addr(a) + " " + toHex(data);
+}
+inline std::string i2cMasterRead(uint8_t a, size_t len) {
+    return "I2C_MASTER_READ " + addr(a) + " " + num(static_cast<uint32_t>(len));
+}
 
 // --- RS485 ----------------------------------------------------------------
 inline std::string rs485Config(uint32_t baud) { return "RS485_CONFIG " + num(baud); }

@@ -6,18 +6,24 @@ namespace bt {
 
 const char* toString(Iface i) {
     switch (i) {
-    case Iface::I2C: return "i2c";
-    case Iface::RS485: return "rs485";
-    case Iface::USB: return "usb";
+        case Iface::I2C:
+            return "i2c";
+        case Iface::RS485:
+            return "rs485";
+        case Iface::USB:
+            return "usb";
     }
     return "?";
 }
 
 const char* toString(Outcome o) {
     switch (o) {
-    case Outcome::Pass: return "PASS";
-    case Outcome::Fail: return "FAIL";
-    case Outcome::Skip: return "SKIP";
+        case Outcome::Pass:
+            return "PASS";
+        case Outcome::Fail:
+            return "FAIL";
+        case Outcome::Skip:
+            return "SKIP";
     }
     return "?";
 }
@@ -150,7 +156,8 @@ void TestRunner::runRs485(std::vector<TestResult>& out) {
 
     for (const Dir& d : dirs) {
         for (uint32_t baud : opt_.rs485Bauds) {
-            const std::string name = head("rs485", "send") + d.tx->label() + "->" + d.rx->label() + " @" + std::to_string(baud);
+            const std::string name =
+                head("rs485", "send") + d.tx->label() + "->" + d.rx->label() + " @" + std::to_string(baud);
             out.push_back(runCase(name, *d.tx, *d.rx, [&](int) {
                 Status s = firstError({d.tx->rs485Config(baud), d.rx->rs485Config(baud)});
                 if (!s.ok()) return s;
@@ -196,9 +203,15 @@ std::vector<TestResult> TestRunner::run(const std::vector<Iface>& interfaces) {
 
     for (Iface i : interfaces) {
         switch (i) {
-        case Iface::I2C: runI2c(out); break;
-        case Iface::RS485: runRs485(out); break;
-        case Iface::USB: runUsb(out); break;
+            case Iface::I2C:
+                runI2c(out);
+                break;
+            case Iface::RS485:
+                runRs485(out);
+                break;
+            case Iface::USB:
+                runUsb(out);
+                break;
         }
     }
     return out;

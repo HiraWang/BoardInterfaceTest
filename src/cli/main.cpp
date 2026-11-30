@@ -98,7 +98,9 @@ struct Rig {
 
 LineChannel::Trace makeTrace(const std::string& label, bool verbose) {
     if (!verbose) return {};
-    return [label](const std::string& dir, const std::string& text) { std::printf("    %-8s %s %s\n", label.c_str(), dir.c_str(), text.c_str()); };
+    return [label](const std::string& dir, const std::string& text) {
+        std::printf("    %-8s %s %s\n", label.c_str(), dir.c_str(), text.c_str());
+    };
 }
 
 Rig makeMockRig(bool injectFault, bool verbose) {
@@ -109,14 +111,17 @@ Rig makeMockRig(bool injectFault, bool verbose) {
     r.mockDut->connect(r.mockArduino.get());
     if (injectFault) r.mockArduino->setRs485Corruption(true);
 
-    r.arduino = std::make_unique<DeviceNode>("arduino", std::make_unique<LineChannel>(std::make_unique<MockTransport>("mock:arduino", r.mockArduino)));
-    r.dut = std::make_unique<DeviceNode>("dut", std::make_unique<LineChannel>(std::make_unique<MockTransport>("mock:dut", r.mockDut)));
+    r.arduino = std::make_unique<DeviceNode>(
+        "arduino", std::make_unique<LineChannel>(std::make_unique<MockTransport>("mock:arduino", r.mockArduino)));
+    r.dut = std::make_unique<DeviceNode>(
+        "dut", std::make_unique<LineChannel>(std::make_unique<MockTransport>("mock:dut", r.mockDut)));
     r.arduino->setTrace(makeTrace("arduino", verbose));
     r.dut->setTrace(makeTrace("dut", verbose));
     return r;
 }
 
-std::unique_ptr<DeviceNode> openSerialNode(const std::string& label, const std::string& port, uint32_t baud, int resetDelayMs, bool dtr, bool verbose) {
+std::unique_ptr<DeviceNode> openSerialNode(const std::string& label, const std::string& port, uint32_t baud,
+                                           int resetDelayMs, bool dtr, bool verbose) {
     SerialConfig cfg;
     cfg.port = port;
     cfg.baud = baud;
@@ -140,7 +145,8 @@ bool makeSerialRig(const Args& a, Rig& rig) {
     const uint32_t baud = a.getUint("--baud", 115200);
     const bool verbose = a.flags.count("--verbose") != 0;
     const bool dtr = a.flags.count("--no-dtr") == 0;
-    rig.arduino = openSerialNode("arduino", a.get("--arduino"), a.getUint("--arduino-baud", baud), static_cast<int>(a.getUint("--reset-delay", 2000)), dtr, verbose);
+    rig.arduino = openSerialNode("arduino", a.get("--arduino"), a.getUint("--arduino-baud", baud),
+                                 static_cast<int>(a.getUint("--reset-delay", 2000)), dtr, verbose);
     rig.dut = openSerialNode("dut", a.get("--dut"), a.getUint("--dut-baud", baud), 0, dtr, verbose);
     return rig.arduino && rig.dut;
 }
@@ -156,9 +162,12 @@ bool parseIfaces(const std::string& text, std::vector<Iface>& out) {
     }
     std::stringstream ss(text);
     for (std::string w; std::getline(ss, w, ',');) {
-        if (w == "i2c") out.push_back(Iface::I2C);
-        else if (w == "rs485") out.push_back(Iface::RS485);
-        else if (w == "usb") out.push_back(Iface::USB);
+        if (w == "i2c")
+            out.push_back(Iface::I2C);
+        else if (w == "rs485")
+            out.push_back(Iface::RS485);
+        else if (w == "usb")
+            out.push_back(Iface::USB);
         else {
             std::fprintf(stderr, "error: unknown interface '%s' (i2c, rs485, usb)\n", w.c_str());
             return false;
@@ -185,8 +194,10 @@ int runTests(Rig& rig, const TestOptions& opt, const std::vector<Iface>& ifaces)
     int pass = 0, fail = 0, skip = 0;
     for (const auto& r : results) {
         std::printf("[%s] %-38s", toString(r.outcome), r.name.c_str());
-        if (r.outcome == Outcome::Skip) std::printf(" %s", r.detail.c_str());
-        else std::printf(" %d/%d ok", r.iterations - r.failures, r.iterations);
+        if (r.outcome == Outcome::Skip)
+            std::printf(" %s", r.detail.c_str());
+        else
+            std::printf(" %d/%d ok", r.iterations - r.failures, r.iterations);
         if (r.outcome == Outcome::Pass && !r.detail.empty()) std::printf("  (%s)", r.detail.c_str());
         if (r.outcome == Outcome::Fail) std::printf("\n       %s", r.detail.c_str());
         std::printf("\n");
@@ -224,8 +235,8 @@ int cmdSend(const Args& a) {
         std::fprintf(stderr, "usage: boardtest send --port COMx <command...>\n");
         return 2;
     }
-    auto node = openSerialNode("board", a.get("--port"), a.getUint("--baud", 115200), static_cast<int>(a.getUint("--reset-delay", 0)),
-                               a.flags.count("--no-dtr") == 0, false);
+    auto node = openSerialNode("board", a.get("--port"), a.getUint("--baud", 115200),
+                               static_cast<int>(a.getUint("--reset-delay", 0)), a.flags.count("--no-dtr") == 0, false);
     if (!node) return 2;
     std::string cmd;
     for (const auto& w : a.positional) cmd += (cmd.empty() ? "" : " ") + w;
@@ -277,7 +288,8 @@ int cmdShell(const Args& a) {
         } else if (head == "arduino" || head == "dut") {
             DeviceNode& n = head == "arduino" ? *rig.arduino : *rig.dut;
             auto r = n.raw(rest);
-            std::puts(r.ok() ? (r.value.empty() ? "OK" : ("OK " + r.value).c_str()) : ("ERR " + r.status.describe()).c_str());
+            std::puts(r.ok() ? (r.value.empty() ? "OK" : ("OK " + r.value).c_str())
+                             : ("ERR " + r.status.describe()).c_str());
         } else {
             std::puts("unknown command");
         }

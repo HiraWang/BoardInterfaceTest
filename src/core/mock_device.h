@@ -46,7 +46,8 @@ private:
 // Transport that feeds lines to a MockDevice and queues its replies.
 class MockTransport : public ITransport {
 public:
-    MockTransport(std::string name, std::shared_ptr<MockDevice> device) : name_(std::move(name)), device_(std::move(device)) {}
+    MockTransport(std::string name, std::shared_ptr<MockDevice> device)
+        : name_(std::move(name)), device_(std::move(device)) {}
 
     std::string name() const override { return name_; }
     Status write(const uint8_t* data, size_t len) override;
