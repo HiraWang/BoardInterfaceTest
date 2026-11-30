@@ -36,15 +36,18 @@ inline std::string i2cSlaveArm(uint8_t a, const Bytes& readReply) {
 }
 // Returns the bytes the master wrote to us; ERR TIMEOUT if nothing arrived.
 inline std::string i2cSlaveFetch(int timeoutMs) { return "I2C_SLAVE_FETCH " + num(static_cast<uint32_t>(timeoutMs)); }
-inline std::string i2cMasterWrite(uint8_t a, const Bytes& data) {
-    return "I2C_MASTER_WRITE " + addr(a) + " " + toHex(data);
-}
-inline std::string i2cMasterRead(uint8_t a, size_t len) {
-    return "I2C_MASTER_READ " + addr(a) + " " + num(static_cast<uint32_t>(len));
+inline std::string i2cMasterWrite(uint8_t a, const Bytes& data) { return "I2C_MASTER_WRITE " + addr(a) + " " + toHex(data); }
+inline std::string i2cMasterRead(uint8_t a, size_t len) { return "I2C_MASTER_READ " + addr(a) + " " + num(static_cast<uint32_t>(len)); }
+// Write, then repeated START (no STOP in between), then read len bytes.
+inline std::string i2cMasterWriteRead(uint8_t a, const Bytes& data, size_t len) {
+    return "I2C_MASTER_WRITE_READ " + addr(a) + " " + toHex(data) + " " + num(static_cast<uint32_t>(len));
 }
 
 // --- RS485 ----------------------------------------------------------------
-inline std::string rs485Config(uint32_t baud) { return "RS485_CONFIG " + num(baud); }
+// format = <data bits 5-9><parity N|E|O><stop bits 1|2>, e.g. "8N1"
+inline std::string rs485Config(uint32_t baud, const std::string& format = "8N1") { return "RS485_CONFIG " + num(baud) + " " + format; }
+// While on, the board retransmits every received frame bit-inverted at once (tests turnaround time).
+inline std::string rs485Echo(bool on) { return std::string("RS485_ECHO ") + (on ? "1" : "0"); }
 inline std::string rs485RxArm() { return "RS485_RX_ARM"; }
 inline std::string rs485Send(const Bytes& data) { return "RS485_SEND " + toHex(data); }
 inline std::string rs485RxFetch(int timeoutMs) { return "RS485_RX_FETCH " + num(static_cast<uint32_t>(timeoutMs)); }

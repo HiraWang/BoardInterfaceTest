@@ -34,9 +34,11 @@ public:
     Result<Bytes> i2cSlaveFetch(int timeoutMs);
     Status i2cMasterWrite(uint8_t addr7, const Bytes& data);  // Err::Nack when nobody answers
     Result<Bytes> i2cMasterRead(uint8_t addr7, size_t len);
+    Result<Bytes> i2cMasterWriteRead(uint8_t addr7, const Bytes& data, size_t readLen);  // repeated start
 
     // --- RS485
-    Status rs485Config(uint32_t baud);
+    Status rs485Config(uint32_t baud, const std::string& format = "8N1");
+    Status rs485Echo(bool on);
     Status rs485RxArm();
     Status rs485Send(const Bytes& data);
     Result<Bytes> rs485RxFetch(int timeoutMs);

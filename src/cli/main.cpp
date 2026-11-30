@@ -1,6 +1,7 @@
 // boardtest - command line front end for the STM32 board interface tests.
 // All real work lives in bt_core; a GUI can reuse the same classes later.
 
+#include <algorithm>
 #include <cstdio>
 #include <iostream>
 #include <map>
@@ -85,6 +86,18 @@ void usage() {
         "  --iterations N  --seed N  --max-len N  --timeout MS\n"
         "  --verbose             print every TX/RX line\n"
         "\n"
+        "test settings (all have defaults, none depends on the DUT spec):\n"
+        "  --i2c-addr-arduino A  --i2c-addr-dut A  --i2c-addr-absent A   7-bit addresses (default 0x30 / 0x42 / 0x6B)\n"
+        "  --i2c-sweep-addrs A,A,...      slave addresses for the address sweep (default 0x08,0x2A,0x55,0x77)\n"
+        "  --i2c-speeds HZ,HZ,...         default 100000,400000\n"
+        "  --i2c-lengths N,N,...          default 1,2,7,8,9,15,16,17,31,32\n"
+        "  --rs485-baud N                 baud of the non-sweep RS485 cases (default 115200)\n"
+        "  --rs485-bauds N,N,...          default 9600,115200\n"
+        "  --rs485-formats F,F,...        default 8N1,8E1,8O1,8N2  (data bits, parity N/E/O, stop bits)\n"
+        "  --rs485-lengths N,N,...        default 1,8,32,64,128,255\n"
+        "  --pattern-len N                length of the fixed patterns (default 16)\n"
+        "  --burst N                      back-to-back I2C writes (default 100)\n"
+        "\n"
         "exit code: 0 all passed, 1 test failure, 2 usage / port error");
 }
 
@@ -98,9 +111,7 @@ struct Rig {
 
 LineChannel::Trace makeTrace(const std::string& label, bool verbose) {
     if (!verbose) return {};
-    return [label](const std::string& dir, const std::string& text) {
-        std::printf("    %-8s %s %s\n", label.c_str(), dir.c_str(), text.c_str());
-    };
+    return [label](const std::string& dir, const std::string& text) { std::printf("    %-8s %s %s\n", label.c_str(), dir.c_str(), text.c_str()); };
 }
 
 Rig makeMockRig(bool injectFault, bool verbose) {
@@ -109,19 +120,19 @@ Rig makeMockRig(bool injectFault, bool verbose) {
     r.mockDut = std::make_shared<MockDevice>("mock-dut");
     r.mockArduino->connect(r.mockDut.get());
     r.mockDut->connect(r.mockArduino.get());
-    if (injectFault) r.mockArduino->setRs485Corruption(true);
+    if (injectFault) {
+        r.mockArduino->setRs485Corruption(true);
+        r.mockArduino->setI2cCorruption(true);
+    }
 
-    r.arduino = std::make_unique<DeviceNode>(
-        "arduino", std::make_unique<LineChannel>(std::make_unique<MockTransport>("mock:arduino", r.mockArduino)));
-    r.dut = std::make_unique<DeviceNode>(
-        "dut", std::make_unique<LineChannel>(std::make_unique<MockTransport>("mock:dut", r.mockDut)));
+    r.arduino = std::make_unique<DeviceNode>("arduino", std::make_unique<LineChannel>(std::make_unique<MockTransport>("mock:arduino", r.mockArduino)));
+    r.dut = std::make_unique<DeviceNode>("dut", std::make_unique<LineChannel>(std::make_unique<MockTransport>("mock:dut", r.mockDut)));
     r.arduino->setTrace(makeTrace("arduino", verbose));
     r.dut->setTrace(makeTrace("dut", verbose));
     return r;
 }
 
-std::unique_ptr<DeviceNode> openSerialNode(const std::string& label, const std::string& port, uint32_t baud,
-                                           int resetDelayMs, bool dtr, bool verbose) {
+std::unique_ptr<DeviceNode> openSerialNode(const std::string& label, const std::string& port, uint32_t baud, int resetDelayMs, bool dtr, bool verbose) {
     SerialConfig cfg;
     cfg.port = port;
     cfg.baud = baud;
@@ -145,8 +156,7 @@ bool makeSerialRig(const Args& a, Rig& rig) {
     const uint32_t baud = a.getUint("--baud", 115200);
     const bool verbose = a.flags.count("--verbose") != 0;
     const bool dtr = a.flags.count("--no-dtr") == 0;
-    rig.arduino = openSerialNode("arduino", a.get("--arduino"), a.getUint("--arduino-baud", baud),
-                                 static_cast<int>(a.getUint("--reset-delay", 2000)), dtr, verbose);
+    rig.arduino = openSerialNode("arduino", a.get("--arduino"), a.getUint("--arduino-baud", baud), static_cast<int>(a.getUint("--reset-delay", 2000)), dtr, verbose);
     rig.dut = openSerialNode("dut", a.get("--dut"), a.getUint("--dut-baud", baud), 0, dtr, verbose);
     return rig.arduino && rig.dut;
 }
@@ -162,18 +172,42 @@ bool parseIfaces(const std::string& text, std::vector<Iface>& out) {
     }
     std::stringstream ss(text);
     for (std::string w; std::getline(ss, w, ',');) {
-        if (w == "i2c")
-            out.push_back(Iface::I2C);
-        else if (w == "rs485")
-            out.push_back(Iface::RS485);
-        else if (w == "usb")
-            out.push_back(Iface::USB);
+        if (w == "i2c") out.push_back(Iface::I2C);
+        else if (w == "rs485") out.push_back(Iface::RS485);
+        else if (w == "usb") out.push_back(Iface::USB);
         else {
             std::fprintf(stderr, "error: unknown interface '%s' (i2c, rs485, usb)\n", w.c_str());
             return false;
         }
     }
     return !out.empty();
+}
+
+// "a,b,c" (decimal or 0x-hex) -> list; a bad item keeps the default list.
+template <typename T>
+std::vector<T> numberList(const Args& a, const std::string& key, const std::vector<T>& def) {
+    if (!a.has(key)) return def;
+    std::vector<T> out;
+    std::stringstream ss(a.get(key));
+    for (std::string w; std::getline(ss, w, ',');) {
+        uint32_t v;
+        if (!parseUint(w, v)) {
+            std::fprintf(stderr, "warning: bad item '%s' in %s, using the default list\n", w.c_str(), key.c_str());
+            return def;
+        }
+        out.push_back(static_cast<T>(v));
+    }
+    return out.empty() ? def : out;
+}
+
+std::vector<std::string> textList(const Args& a, const std::string& key, const std::vector<std::string>& def) {
+    if (!a.has(key)) return def;
+    std::vector<std::string> out;
+    std::stringstream ss(a.get(key));
+    for (std::string w; std::getline(ss, w, ',');) {
+        if (!w.empty()) out.push_back(w);
+    }
+    return out.empty() ? def : out;
 }
 
 TestOptions makeOptions(const Args& a) {
@@ -183,6 +217,21 @@ TestOptions makeOptions(const Args& a) {
     o.maxPayload = a.getUint("--max-len", static_cast<uint32_t>(o.maxPayload));
     o.timeoutMs = static_cast<int>(a.getUint("--timeout", static_cast<uint32_t>(o.timeoutMs)));
     if (o.maxPayload < 1) o.maxPayload = 1;
+
+    o.arduinoI2cAddr = static_cast<uint8_t>(a.getUint("--i2c-addr-arduino", o.arduinoI2cAddr));
+    o.dutI2cAddr = static_cast<uint8_t>(a.getUint("--i2c-addr-dut", o.dutI2cAddr));
+    o.absentI2cAddr = static_cast<uint8_t>(a.getUint("--i2c-addr-absent", o.absentI2cAddr));
+    o.i2cSweepAddrs = numberList(a, "--i2c-sweep-addrs", o.i2cSweepAddrs);
+    o.i2cSpeeds = numberList(a, "--i2c-speeds", o.i2cSpeeds);
+    o.i2cLengths = numberList(a, "--i2c-lengths", o.i2cLengths);
+
+    o.rs485Baud = a.getUint("--rs485-baud", o.rs485Baud);
+    o.rs485Bauds = numberList(a, "--rs485-bauds", o.rs485Bauds);
+    o.rs485Formats = textList(a, "--rs485-formats", o.rs485Formats);
+    o.rs485Lengths = numberList(a, "--rs485-lengths", o.rs485Lengths);
+
+    o.patternLen = a.getUint("--pattern-len", static_cast<uint32_t>(o.patternLen));
+    o.burstCount = static_cast<int>(a.getUint("--burst", static_cast<uint32_t>(o.burstCount)));
     return o;
 }
 
@@ -191,14 +240,26 @@ int runTests(Rig& rig, const TestOptions& opt, const std::vector<Iface>& ifaces)
     TestRunner runner(*rig.arduino, *rig.dut, opt);
     auto results = runner.run(ifaces);
 
-    int pass = 0, fail = 0, skip = 0;
+    // Column widths follow the widest entry, so the report stays aligned whatever options are used.
+    size_t wIface = 0, wItem = 0, wDir = 0, wSetting = 0, wCount = 0;
+    std::vector<std::string> counts;
     for (const auto& r : results) {
-        std::printf("[%s] %-38s", toString(r.outcome), r.name.c_str());
-        if (r.outcome == Outcome::Skip)
-            std::printf(" %s", r.detail.c_str());
-        else
-            std::printf(" %d/%d ok", r.iterations - r.failures, r.iterations);
-        if (r.outcome == Outcome::Pass && !r.detail.empty()) std::printf("  (%s)", r.detail.c_str());
+        counts.push_back(r.outcome == Outcome::Skip ? std::string()
+                                                    : std::to_string(r.iterations - r.failures) + "/" + std::to_string(r.iterations) + " ok");
+        wIface = std::max(wIface, r.id.iface.size());
+        wItem = std::max(wItem, r.id.item.size());
+        wDir = std::max(wDir, r.id.dir.size());
+        wSetting = std::max(wSetting, r.id.setting.size());
+        wCount = std::max(wCount, counts.back().size());
+    }
+
+    int pass = 0, fail = 0, skip = 0;
+    for (size_t i = 0; i < results.size(); ++i) {
+        const auto& r = results[i];
+        std::printf("[%s] %-*s  %-*s  %-*s  %-*s  %*s", toString(r.outcome), static_cast<int>(wIface), r.id.iface.c_str(),
+                    static_cast<int>(wItem), r.id.item.c_str(), static_cast<int>(wDir), r.id.dir.c_str(), static_cast<int>(wSetting),
+                    r.id.setting.c_str(), static_cast<int>(wCount), counts[i].c_str());
+        if (r.outcome != Outcome::Fail && !r.detail.empty()) std::printf("  %s", r.detail.c_str());
         if (r.outcome == Outcome::Fail) std::printf("\n       %s", r.detail.c_str());
         std::printf("\n");
         (r.outcome == Outcome::Pass ? pass : r.outcome == Outcome::Fail ? fail : skip)++;
@@ -235,8 +296,8 @@ int cmdSend(const Args& a) {
         std::fprintf(stderr, "usage: boardtest send --port COMx <command...>\n");
         return 2;
     }
-    auto node = openSerialNode("board", a.get("--port"), a.getUint("--baud", 115200),
-                               static_cast<int>(a.getUint("--reset-delay", 0)), a.flags.count("--no-dtr") == 0, false);
+    auto node = openSerialNode("board", a.get("--port"), a.getUint("--baud", 115200), static_cast<int>(a.getUint("--reset-delay", 0)),
+                               a.flags.count("--no-dtr") == 0, false);
     if (!node) return 2;
     std::string cmd;
     for (const auto& w : a.positional) cmd += (cmd.empty() ? "" : " ") + w;
@@ -288,8 +349,7 @@ int cmdShell(const Args& a) {
         } else if (head == "arduino" || head == "dut") {
             DeviceNode& n = head == "arduino" ? *rig.arduino : *rig.dut;
             auto r = n.raw(rest);
-            std::puts(r.ok() ? (r.value.empty() ? "OK" : ("OK " + r.value).c_str())
-                             : ("ERR " + r.status.describe()).c_str());
+            std::puts(r.ok() ? (r.value.empty() ? "OK" : ("OK " + r.value).c_str()) : ("ERR " + r.status.describe()).c_str());
         } else {
             std::puts("unknown command");
         }

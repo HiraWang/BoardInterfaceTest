@@ -36,3 +36,10 @@ boardtest shell --arduino COM5 --dut COM7            互動模式（--mock 可�
 ```
 
 退出碼：0 全部通過、1 有測試失敗、2 用法或連線錯誤。
+
+## 測項
+
+I2C：write、read、write-read（repeated start）、length、pattern、nack、probe（零長度）、addr-sweep、burst。
+RS485：send、length、pattern、format（資料位元 / 同位 / 停止位元）、echo（收發切換）、baud-mismatch（負向對照）。
+USB 尚未定義。全部測項都兩個方向各跑一次，所有位址、速率、長度、格式都能用命令列參數調整（`boardtest help`），
+不需要先確認 DUT 規格。詳見 `docs/OPEN_ITEMS.md`。

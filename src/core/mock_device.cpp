@@ -6,6 +6,19 @@
 
 namespace bt {
 
+void MockDevice::resetState() {
+    i2cArmed_ = false;
+    i2cReadReply_.clear();
+    i2cHasRx_ = false;
+    i2cRx_.clear();
+    rs485Baud_ = 115200;
+    rs485Format_ = "8N1";
+    rs485Armed_ = false;
+    rs485Echo_ = false;
+    rs485HasRx_ = false;
+    rs485Rx_.clear();
+}
+
 // ---- bus side (what the peer sees) ----------------------------------------
 
 bool MockDevice::busI2cWrite(uint8_t addr, const Bytes& data) {
@@ -22,7 +35,19 @@ bool MockDevice::busI2cRead(uint8_t addr, size_t len, Bytes& out) {
     return true;
 }
 
-void MockDevice::busRs485Receive(const Bytes& data) {
+void MockDevice::busRs485Receive(const Bytes& data, uint32_t baud, const std::string& format) {
+    // Different line settings: a real receiver sees garbage or framing errors; the mock just loses the frame.
+    if (baud != rs485Baud_ || format != rs485Format_) return;
+
+    if (rs485Echo_) {
+        if (inEcho_ || !peer_) return;
+        Bytes inverted(data);
+        for (auto& b : inverted) b = static_cast<uint8_t>(~b);
+        inEcho_ = true;
+        peer_->busRs485Receive(inverted, rs485Baud_, rs485Format_);
+        inEcho_ = false;
+        return;
+    }
     if (!rs485Armed_) return;  // nobody listening, frame is lost
     rs485Rx_ = data;
     rs485HasRx_ = true;
@@ -31,6 +56,10 @@ void MockDevice::busRs485Receive(const Bytes& data) {
 // ---- command side ---------------------------------------------------------
 
 static std::string ok(const std::string& payload = {}) { return payload.empty() ? "OK" : "OK " + payload; }
+
+static bool validFormat(const std::string& f) {
+    return f.size() == 3 && f[0] >= '5' && f[0] <= '9' && (f[1] == 'N' || f[1] == 'E' || f[1] == 'O') && (f[2] == '1' || f[2] == '2');
+}
 
 std::string MockDevice::handle(const std::string& line) {
     std::istringstream in(line);
@@ -44,17 +73,11 @@ std::string MockDevice::handle(const std::string& line) {
     if (cmd == "PING") return ok(id_);
 
     if (cmd == "RESET") {
-        i2cArmed_ = false;
-        i2cReadReply_.clear();
-        i2cHasRx_ = false;
-        i2cRx_.clear();
-        rs485Armed_ = false;
-        rs485HasRx_ = false;
-        rs485Rx_.clear();
+        resetState();
         return ok();
     }
 
-    if (cmd == "I2C_SPEED" || cmd == "RS485_CONFIG") {
+    if (cmd == "I2C_SPEED") {
         uint32_t v;
         return num(1, v) && v > 0 ? ok() : "ERR BAD_ARG";
     }
@@ -82,6 +105,7 @@ std::string MockDevice::handle(const std::string& line) {
         Bytes data;
         if (!num(1, a) || a > 0x7F || t.size() < 3 || !fromHex(t[2], data)) return "ERR BAD_ARG";
         if (!peer_) return "ERR NO_PEER";
+        if (corruptI2c_ && !data.empty()) data[0] ^= 0x01;
         return peer_->busI2cWrite(static_cast<uint8_t>(a), data) ? ok() : "ERR NACK";
     }
 
@@ -91,6 +115,33 @@ std::string MockDevice::handle(const std::string& line) {
         if (!peer_) return "ERR NO_PEER";
         Bytes out;
         return peer_->busI2cRead(static_cast<uint8_t>(a), len, out) ? ok(toHex(out)) : "ERR NACK";
+    }
+
+    if (cmd == "I2C_MASTER_WRITE_READ") {
+        uint32_t a, len;
+        Bytes data;
+        if (!num(1, a) || a > 0x7F || t.size() < 4 || !fromHex(t[2], data) || !num(3, len) || len == 0 || len > 255) return "ERR BAD_ARG";
+        if (!peer_) return "ERR NO_PEER";
+        if (corruptI2c_ && !data.empty()) data[0] ^= 0x01;
+        if (!peer_->busI2cWrite(static_cast<uint8_t>(a), data)) return "ERR NACK";
+        Bytes out;
+        return peer_->busI2cRead(static_cast<uint8_t>(a), len, out) ? ok(toHex(out)) : "ERR NACK";
+    }
+
+    if (cmd == "RS485_CONFIG") {
+        uint32_t v;
+        const std::string fmt = t.size() > 2 ? t[2] : "8N1";
+        if (!num(1, v) || v == 0 || !validFormat(fmt)) return "ERR BAD_ARG";
+        rs485Baud_ = v;
+        rs485Format_ = fmt;
+        return ok();
+    }
+
+    if (cmd == "RS485_ECHO") {
+        uint32_t v;
+        if (!num(1, v) || v > 1) return "ERR BAD_ARG";
+        rs485Echo_ = v == 1;
+        return ok();
     }
 
     if (cmd == "RS485_RX_ARM") {
@@ -104,7 +155,7 @@ std::string MockDevice::handle(const std::string& line) {
         if (t.size() < 2 || !fromHex(t[1], data)) return "ERR BAD_ARG";
         if (!peer_) return "ERR NO_PEER";
         if (corruptRs485_ && !data.empty()) data[0] ^= 0x01;
-        peer_->busRs485Receive(data);
+        peer_->busRs485Receive(data, rs485Baud_, rs485Format_);
         return ok();
     }
 

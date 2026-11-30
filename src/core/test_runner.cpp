@@ -1,29 +1,25 @@
 #include "core/test_runner.h"
 
+#include <initializer_list>
+
 #include "core/protocol.h"
 
 namespace bt {
 
 const char* toString(Iface i) {
     switch (i) {
-        case Iface::I2C:
-            return "i2c";
-        case Iface::RS485:
-            return "rs485";
-        case Iface::USB:
-            return "usb";
+    case Iface::I2C: return "i2c";
+    case Iface::RS485: return "rs485";
+    case Iface::USB: return "usb";
     }
     return "?";
 }
 
 const char* toString(Outcome o) {
     switch (o) {
-        case Outcome::Pass:
-            return "PASS";
-        case Outcome::Fail:
-            return "FAIL";
-        case Outcome::Skip:
-            return "SKIP";
+    case Outcome::Pass: return "PASS";
+    case Outcome::Fail: return "FAIL";
+    case Outcome::Skip: return "SKIP";
     }
     return "?";
 }
@@ -31,12 +27,32 @@ const char* toString(Outcome o) {
 TestRunner::TestRunner(DeviceNode& arduino, DeviceNode& dut, TestOptions options, Logger log)
     : arduino_(arduino), dut_(dut), opt_(std::move(options)), log_(std::move(log)), rng_(opt_.seed) {}
 
-Bytes TestRunner::randomPayload() {
-    std::uniform_int_distribution<size_t> len(1, opt_.maxPayload);
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
+
+Bytes TestRunner::randomBytes(size_t len) {
     std::uniform_int_distribution<int> byte(0, 255);
-    Bytes b(len(rng_));
+    Bytes b(len);
     for (auto& v : b) v = static_cast<uint8_t>(byte(rng_));
     return b;
+}
+
+Bytes TestRunner::randomPayload() {
+    std::uniform_int_distribution<size_t> len(1, opt_.maxPayload < 1 ? 1 : opt_.maxPayload);
+    return randomBytes(len(rng_));
+}
+
+std::vector<std::pair<std::string, Bytes>> TestRunner::patterns() const {
+    const size_t n = opt_.patternLen < 1 ? 1 : opt_.patternLen;
+    Bytes inc(n), walk1(n), walk0(n);
+    for (size_t i = 0; i < n; ++i) {
+        inc[i] = static_cast<uint8_t>(i);
+        walk1[i] = static_cast<uint8_t>(1u << (i % 8));
+        walk0[i] = static_cast<uint8_t>(~(1u << (i % 8)));
+    }
+    return {{"all-00", Bytes(n, 0x00)}, {"all-FF", Bytes(n, 0xFF)}, {"0x55", Bytes(n, 0x55)}, {"0xAA", Bytes(n, 0xAA)},
+            {"incrementing", inc},      {"walking-1", walk1},       {"walking-0", walk0}};
 }
 
 Status TestRunner::expectEqual(const char* what, const Bytes& want, const Bytes& got) {
@@ -44,11 +60,33 @@ Status TestRunner::expectEqual(const char* what, const Bytes& want, const Bytes&
     return Status::fail(Err::Mismatch, std::string(what) + ": sent " + toHex(want) + ", got " + toHex(got));
 }
 
-// Clears both boards, then runs `iteration` N times. Every iteration is independent.
-TestResult TestRunner::runCase(const std::string& name, DeviceNode& a, DeviceNode& b, const Iteration& iteration) {
+static Status annotate(Status s, const std::string& context) {
+    if (!s.ok()) s.message = context + ": " + s.message;
+    return s;
+}
+
+static Status firstError(std::initializer_list<Status> list) {
+    for (const Status& s : list)
+        if (!s.ok()) return s;
+    return Status::success();
+}
+
+// Clears both boards, then runs `iteration` `count` times. Every iteration is independent of the previous result.
+static std::string joinName(const CaseId& id) {
+    std::string s;
+    for (const std::string* p : {&id.iface, &id.item, &id.dir, &id.setting}) {
+        if (p->empty()) continue;
+        if (!s.empty()) s += ' ';
+        s += *p;
+    }
+    return s;
+}
+
+TestResult TestRunner::runCase(const CaseId& id, DeviceNode& a, DeviceNode& b, int count, const Iteration& iteration) {
     TestResult res;
-    res.name = name;
-    log("[run ] " + name);
+    res.id = id;
+    res.name = joinName(id);
+    log("[run ] " + res.name);
 
     for (DeviceNode* n : {&a, &b}) {
         Status s = n->reset();
@@ -60,7 +98,7 @@ TestResult TestRunner::runCase(const std::string& name, DeviceNode& a, DeviceNod
         }
     }
 
-    for (int i = 0; i < opt_.iterations; ++i) {
+    for (int i = 0; i < count; ++i) {
         ++res.iterations;
         Status s = iteration(i);
         if (!s.ok()) {
@@ -74,21 +112,69 @@ TestResult TestRunner::runCase(const std::string& name, DeviceNode& a, DeviceNod
     return res;
 }
 
-// Fixed-width "<iface> <op> " prefix so test names line up across interfaces.
-static std::string head(const char* iface, const char* op) {
-    std::string s = iface;
-    if (s.size() < 5) s.resize(5, ' ');
-    s += ' ';
-    s += op;
-    if (s.size() < 12) s.resize(12, ' ');  // pad only, never truncate
-    return s;
+// ---------------------------------------------------------------------------
+// single exchanges
+// ---------------------------------------------------------------------------
+
+Status TestRunner::i2cWriteCheck(DeviceNode& m, DeviceNode& s, uint8_t addr, const Bytes& payload) {
+    Status st = s.i2cSlaveArm(addr);
+    if (!st.ok()) return st;
+    st = m.i2cMasterWrite(addr, payload);
+    if (!st.ok()) return st;
+    auto got = s.i2cSlaveFetch(opt_.timeoutMs);
+    if (!got.ok()) return got.status;
+    return expectEqual("slave received", payload, got.value);
 }
 
-static Status firstError(std::initializer_list<Status> list) {
-    for (const Status& s : list)
-        if (!s.ok()) return s;
-    return Status::success();
+Status TestRunner::i2cReadCheck(DeviceNode& m, DeviceNode& s, uint8_t addr, const Bytes& reply) {
+    Status st = s.i2cSlaveArm(addr, reply);
+    if (!st.ok()) return st;
+    auto got = m.i2cMasterRead(addr, reply.size());
+    if (!got.ok()) return got.status;
+    return expectEqual("master read", reply, got.value);
 }
+
+Status TestRunner::i2cWriteReadCheck(DeviceNode& m, DeviceNode& s, uint8_t addr, const Bytes& written, const Bytes& reply) {
+    Status st = s.i2cSlaveArm(addr, reply);
+    if (!st.ok()) return st;
+    auto got = m.i2cMasterWriteRead(addr, written, reply.size());
+    if (!got.ok()) return got.status;
+    st = expectEqual("master read after repeated start", reply, got.value);
+    if (!st.ok()) return st;
+    auto seen = s.i2cSlaveFetch(opt_.timeoutMs);
+    if (!seen.ok()) return seen.status;
+    return expectEqual("slave received", written, seen.value);
+}
+
+Status TestRunner::rs485Check(DeviceNode& tx, DeviceNode& rx, const Bytes& payload) {
+    Status st = rx.rs485RxArm();
+    if (!st.ok()) return st;
+    st = tx.rs485Send(payload);
+    if (!st.ok()) return st;
+    auto got = rx.rs485RxFetch(opt_.timeoutMs);
+    if (!got.ok()) return got.status;
+    return expectEqual("receiver got", payload, got.value);
+}
+
+Status TestRunner::rs485EchoCheck(DeviceNode& tx, DeviceNode& echoer, const Bytes& payload) {
+    Status st = echoer.rs485Echo(true);
+    if (!st.ok()) return st;
+    st = tx.rs485RxArm();  // armed before sending: the answer comes back immediately
+    if (!st.ok()) return st;
+    st = tx.rs485Send(payload);
+    if (!st.ok()) return st;
+    auto got = tx.rs485RxFetch(opt_.timeoutMs);
+    if (!got.ok()) return got.status;
+    Bytes want(payload);
+    for (auto& b : want) b = static_cast<uint8_t>(~b);
+    st = expectEqual("echoed (inverted) frame", want, got.value);
+    echoer.rs485Echo(false);
+    return st;
+}
+
+// ---------------------------------------------------------------------------
+// I2C
+// ---------------------------------------------------------------------------
 
 void TestRunner::runI2c(std::vector<TestResult>& out) {
     struct Dir {
@@ -97,55 +183,131 @@ void TestRunner::runI2c(std::vector<TestResult>& out) {
         uint8_t slaveAddr;
     };
     const Dir dirs[] = {{&arduino_, &dut_, opt_.dutI2cAddr}, {&dut_, &arduino_, opt_.arduinoI2cAddr}};
+    const auto pats = patterns();
 
     for (const Dir& d : dirs) {
-        const std::string dir = d.master->label() + "->" + d.slave->label();
-        bool nackDone = false;
+        DeviceNode& m = *d.master;
+        DeviceNode& s = *d.slave;
+        const uint8_t addr = d.slaveAddr;
+        const std::string dir = m.label() + "->" + s.label();
+        bool firstSpeed = true;
 
         for (uint32_t speed : opt_.i2cSpeeds) {
-            const std::string tag = " @" + std::to_string(speed / 1000) + "k";
-            auto setSpeed = [&]() { return firstError({d.master->i2cSetSpeed(speed), d.slave->i2cSetSpeed(speed)}); };
+            const std::string tag = "@" + std::to_string(speed / 1000) + "k";
+            auto setSpeed = [&]() { return firstError({m.i2cSetSpeed(speed), s.i2cSetSpeed(speed)}); };
+            auto add = [&](const std::string& what, int count, const Iteration& it) {
+                out.push_back(runCase({"i2c", what, dir, tag}, m, s, count, it));
+            };
 
-            out.push_back(runCase(head("i2c", "write") + dir + tag, *d.master, *d.slave, [&](int) {
-                Status s = setSpeed();
-                if (!s.ok()) return s;
-                Bytes payload = randomPayload();
-                s = d.slave->i2cSlaveArm(d.slaveAddr);
-                if (!s.ok()) return s;
-                s = d.master->i2cMasterWrite(d.slaveAddr, payload);
-                if (!s.ok()) return s;
-                auto got = d.slave->i2cSlaveFetch(opt_.timeoutMs);
-                if (!got.ok()) return got.status;
-                return expectEqual("slave received", payload, got.value);
-            }));
+            // ---- run at every speed
+            add("write", opt_.iterations, [&](int) {
+                Status st = setSpeed();
+                if (!st.ok()) return st;
+                return i2cWriteCheck(m, s, addr, randomPayload());
+            });
 
-            out.push_back(runCase(head("i2c", "read") + dir + tag, *d.master, *d.slave, [&](int) {
-                Status s = setSpeed();
-                if (!s.ok()) return s;
+            add("read", opt_.iterations, [&](int) {
+                Status st = setSpeed();
+                if (!st.ok()) return st;
+                return i2cReadCheck(m, s, addr, randomPayload());
+            });
+
+            add("write-read", opt_.iterations, [&](int) {
+                Status st = setSpeed();
+                if (!st.ok()) return st;
+                Bytes written = randomPayload();
                 Bytes reply = randomPayload();
-                s = d.slave->i2cSlaveArm(d.slaveAddr, reply);
-                if (!s.ok()) return s;
-                auto got = d.master->i2cMasterRead(d.slaveAddr, reply.size());
-                if (!got.ok()) return got.status;
-                return expectEqual("master read", reply, got.value);
-            }));
+                return i2cWriteReadCheck(m, s, addr, written, reply);
+            });
 
-            if (!nackDone) {
-                nackDone = true;
-                out.push_back(runCase(head("i2c", "nack") + dir + tag, *d.master, *d.slave, [&](int) {
-                    Status s = setSpeed();
-                    if (!s.ok()) return s;
-                    s = d.slave->i2cSlaveArm(d.slaveAddr);
-                    if (!s.ok()) return s;
-                    Status w = d.master->i2cMasterWrite(opt_.absentI2cAddr, randomPayload());
+            if (!opt_.i2cLengths.empty()) {
+                add("length", static_cast<int>(opt_.i2cLengths.size()), [&](int i) {
+                    Status st = setSpeed();
+                    if (!st.ok()) return st;
+                    const size_t len = opt_.i2cLengths[static_cast<size_t>(i)];
+                    const std::string ctx = "length " + std::to_string(len);
+                    st = i2cWriteCheck(m, s, addr, randomBytes(len));
+                    if (!st.ok()) return annotate(st, ctx + " write");
+                    st = i2cReadCheck(m, s, addr, randomBytes(len));
+                    return annotate(st, ctx + " read");
+                });
+            }
+
+            add("pattern", static_cast<int>(pats.size()), [&](int i) {
+                Status st = setSpeed();
+                if (!st.ok()) return st;
+                const auto& p = pats[static_cast<size_t>(i)];
+                st = i2cWriteCheck(m, s, addr, p.second);
+                if (!st.ok()) return annotate(st, p.first + " write");
+                st = i2cReadCheck(m, s, addr, p.second);
+                return annotate(st, p.first + " read");
+            });
+
+            // ---- once per direction (at the first speed)
+            if (firstSpeed) {
+                add("nack", opt_.iterations, [&](int) {
+                    Status st = setSpeed();
+                    if (!st.ok()) return st;
+                    st = s.i2cSlaveArm(addr);
+                    if (!st.ok()) return st;
+                    Status w = m.i2cMasterWrite(opt_.absentI2cAddr, randomPayload());
                     if (w.code == Err::Nack) return Status::success();
                     return Status::fail(Err::Mismatch, "write to absent address " + proto::addr(opt_.absentI2cAddr) +
                                                            " expected NACK, got " + w.describe());
-                }));
+                });
+
+                add("probe", opt_.iterations, [&](int) {
+                    Status st = setSpeed();
+                    if (!st.ok()) return st;
+                    st = s.i2cSlaveArm(addr);
+                    if (!st.ok()) return st;
+                    // zero-length write = address-only probe (what an I2C scan does)
+                    Status present = m.i2cMasterWrite(addr, Bytes{});
+                    if (!present.ok()) return annotate(present, "zero-length write to present address");
+                    Status absent = m.i2cMasterWrite(opt_.absentI2cAddr, Bytes{});
+                    if (absent.code != Err::Nack) {
+                        return Status::fail(Err::Mismatch, "zero-length write to absent address expected NACK, got " + absent.describe());
+                    }
+                    return Status::success();
+                });
+
+                if (!opt_.i2cSweepAddrs.empty()) {
+                    add("addr-sweep", static_cast<int>(opt_.i2cSweepAddrs.size()), [&](int i) {
+                        Status st = setSpeed();
+                        if (!st.ok()) return st;
+                        const uint8_t a = opt_.i2cSweepAddrs[static_cast<size_t>(i)];
+                        return annotate(i2cWriteCheck(m, s, a, randomPayload()), "address " + proto::addr(a));
+                    });
+                }
+
+                // The slave is armed once and then hit with back-to-back writes, no re-arm in between.
+                bool needArm = true;
+                add("burst", opt_.burstCount, [&](int) {
+                    Status st = setSpeed();
+                    if (!st.ok()) return st;
+                    if (needArm) {
+                        st = s.i2cSlaveArm(addr);
+                        if (!st.ok()) return st;
+                        needArm = false;
+                    }
+                    Bytes payload = randomPayload();
+                    st = m.i2cMasterWrite(addr, payload);
+                    if (st.ok()) {
+                        auto got = s.i2cSlaveFetch(opt_.timeoutMs);
+                        st = got.ok() ? expectEqual("slave received", payload, got.value) : got.status;
+                    }
+                    if (!st.ok()) needArm = true;  // runCase resets the boards after a failure
+                    return st;
+                });
             }
+            firstSpeed = false;
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// RS485
+// ---------------------------------------------------------------------------
 
 void TestRunner::runRs485(std::vector<TestResult>& out) {
     struct Dir {
@@ -153,34 +315,96 @@ void TestRunner::runRs485(std::vector<TestResult>& out) {
         DeviceNode* rx;
     };
     const Dir dirs[] = {{&arduino_, &dut_}, {&dut_, &arduino_}};
+    const auto pats = patterns();
 
     for (const Dir& d : dirs) {
+        DeviceNode& tx = *d.tx;
+        DeviceNode& rx = *d.rx;
+        const std::string dir = tx.label() + "->" + rx.label();
+        auto setup = [&](uint32_t baud, const std::string& format) {
+            return firstError({tx.rs485Config(baud, format), rx.rs485Config(baud, format)});
+        };
+        auto add = [&](const std::string& what, const std::string& tag, int count, const Iteration& it) {
+            out.push_back(runCase({"rs485", what, dir, tag}, tx, rx, count, it));
+        };
+
         for (uint32_t baud : opt_.rs485Bauds) {
-            const std::string name =
-                head("rs485", "send") + d.tx->label() + "->" + d.rx->label() + " @" + std::to_string(baud);
-            out.push_back(runCase(name, *d.tx, *d.rx, [&](int) {
-                Status s = firstError({d.tx->rs485Config(baud), d.rx->rs485Config(baud)});
-                if (!s.ok()) return s;
-                Bytes payload = randomPayload();
-                s = d.rx->rs485RxArm();
-                if (!s.ok()) return s;
-                s = d.tx->rs485Send(payload);
-                if (!s.ok()) return s;
-                auto got = d.rx->rs485RxFetch(opt_.timeoutMs);
-                if (!got.ok()) return got.status;
-                return expectEqual("receiver got", payload, got.value);
-            }));
+            add("send", "@" + std::to_string(baud), opt_.iterations, [&](int) {
+                Status st = setup(baud, "8N1");
+                if (!st.ok()) return st;
+                return rs485Check(tx, rx, randomPayload());
+            });
         }
+
+        const std::string tag = "@" + std::to_string(opt_.rs485Baud);
+
+        if (!opt_.rs485Lengths.empty()) {
+            add("length", tag, static_cast<int>(opt_.rs485Lengths.size()), [&](int i) {
+                Status st = setup(opt_.rs485Baud, "8N1");
+                if (!st.ok()) return st;
+                const size_t len = opt_.rs485Lengths[static_cast<size_t>(i)];
+                return annotate(rs485Check(tx, rx, randomBytes(len)), "length " + std::to_string(len));
+            });
+        }
+
+        add("pattern", tag, static_cast<int>(pats.size()), [&](int i) {
+            Status st = setup(opt_.rs485Baud, "8N1");
+            if (!st.ok()) return st;
+            const auto& p = pats[static_cast<size_t>(i)];
+            return annotate(rs485Check(tx, rx, p.second), p.first);
+        });
+
+        if (!opt_.rs485Formats.empty()) {
+            add("format", tag, static_cast<int>(opt_.rs485Formats.size()), [&](int i) {
+                const std::string& fmt = opt_.rs485Formats[static_cast<size_t>(i)];
+                Status st = setup(opt_.rs485Baud, fmt);
+                if (!st.ok()) return annotate(st, "format " + fmt);
+                return annotate(rs485Check(tx, rx, randomPayload()), "format " + fmt);
+            });
+        }
+
+        // Request / response: the far end answers by itself as soon as the frame arrives (turnaround).
+        add("echo", tag, opt_.iterations, [&](int) {
+            Status st = setup(opt_.rs485Baud, "8N1");
+            if (!st.ok()) return st;
+            return rs485EchoCheck(tx, rx, randomPayload());
+        });
+
+        // Negative control: with different baud rates the data must NOT arrive intact.
+        // If it does, the test setup cannot see errors and every PASS above means nothing.
+        const uint32_t wrongBaud = opt_.rs485Baud == 9600 ? 19200 : 9600;
+        add("baud-mismatch", tag, opt_.iterations, [&](int) {
+            Status st = firstError({tx.rs485Config(opt_.rs485Baud), rx.rs485Config(wrongBaud)});
+            if (!st.ok()) return st;
+            Bytes payload = randomPayload();
+            st = rx.rs485RxArm();
+            if (!st.ok()) return st;
+            st = tx.rs485Send(payload);
+            if (!st.ok()) return st;
+            auto got = rx.rs485RxFetch(opt_.timeoutMs);
+            if (!got.ok()) return got.status.code == Err::Timeout ? Status::success() : got.status;
+            if (got.value == payload) {
+                return Status::fail(Err::Mismatch, "frame arrived intact although the baud rates differ (negative control)");
+            }
+            return Status::success();
+        });
     }
 }
 
+// ---------------------------------------------------------------------------
+// USB
+// ---------------------------------------------------------------------------
+
 void TestRunner::runUsb(std::vector<TestResult>& out) {
     TestResult r;
-    r.name = head("usb", "");
+    r.id = {"usb", "", "", ""};
+    r.name = joinName(r.id);
     r.outcome = Outcome::Skip;
     r.detail = dut_.usbSelfTest().describe();
     out.push_back(r);
 }
+
+// ---------------------------------------------------------------------------
 
 std::vector<TestResult> TestRunner::run(const std::vector<Iface>& interfaces) {
     std::vector<TestResult> out;
@@ -188,7 +412,8 @@ std::vector<TestResult> TestRunner::run(const std::vector<Iface>& interfaces) {
     for (DeviceNode* n : {&arduino_, &dut_}) {
         auto p = n->ping();
         TestResult r;
-        r.name = head("ping", "") + n->label();
+        r.id = {"ping", "", n->label(), ""};
+        r.name = joinName(r.id);
         r.iterations = 1;
         if (p.ok()) {
             r.detail = p.value;
@@ -203,15 +428,9 @@ std::vector<TestResult> TestRunner::run(const std::vector<Iface>& interfaces) {
 
     for (Iface i : interfaces) {
         switch (i) {
-            case Iface::I2C:
-                runI2c(out);
-                break;
-            case Iface::RS485:
-                runRs485(out);
-                break;
-            case Iface::USB:
-                runUsb(out);
-                break;
+        case Iface::I2C: runI2c(out); break;
+        case Iface::RS485: runRs485(out); break;
+        case Iface::USB: runUsb(out); break;
         }
     }
     return out;

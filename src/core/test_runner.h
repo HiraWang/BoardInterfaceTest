@@ -4,6 +4,7 @@
 #include <functional>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/device_node.h"
@@ -16,22 +17,43 @@ enum class Outcome { Pass, Fail, Skip };
 const char* toString(Iface i);
 const char* toString(Outcome o);
 
+// Nothing here depends on the DUT's real specification: every value is a default that the command line can override.
 struct TestOptions {
-    int iterations = 20;     // random payloads per case
-    uint32_t seed = 1;       // same seed -> same payload sequence
-    size_t maxPayload = 32;  // payload length is random in [1, maxPayload]
-    int timeoutMs = 500;     // wait for slave-side data
+    int iterations = 20;      // random payloads per case
+    uint32_t seed = 1;        // same seed -> same payload sequence
+    size_t maxPayload = 32;   // random payload length is in [1, maxPayload]
+    int timeoutMs = 500;      // wait for slave-side data
 
+    // I2C
     uint8_t arduinoI2cAddr = 0x30;  // address the Arduino answers to when it is the slave
     uint8_t dutI2cAddr = 0x42;      // address the DUT answers to when it is the slave
     uint8_t absentI2cAddr = 0x6B;   // nobody answers here -> expect NACK
-
+    std::vector<uint8_t> i2cSweepAddrs = {0x08, 0x2A, 0x55, 0x77};  // slave addresses tried in the address sweep
     std::vector<uint32_t> i2cSpeeds = {100000, 400000};
+    std::vector<size_t> i2cLengths = {1, 2, 7, 8, 9, 15, 16, 17, 31, 32};
+
+    // RS485
+    uint32_t rs485Baud = 115200;  // used by every RS485 case that is not a baud sweep
     std::vector<uint32_t> rs485Bauds = {9600, 115200};
+    std::vector<std::string> rs485Formats = {"8N1", "8E1", "8O1", "8N2"};
+    std::vector<size_t> rs485Lengths = {1, 8, 32, 64, 128, 255};
+
+    // both
+    size_t patternLen = 16;  // length of the fixed test patterns (00, FF, 55, AA, incrementing, walking 1/0)
+    int burstCount = 100;    // back-to-back transactions in the burst case
+};
+
+// A test case is identified by four fields so that reports can print them as aligned columns.
+struct CaseId {
+    std::string iface;    // "i2c", "rs485", "usb", "ping"
+    std::string item;     // "write", "read", "echo", ...
+    std::string dir;      // "arduino->dut", or the board name for ping
+    std::string setting;  // "@100k", "@115200", ...
 };
 
 struct TestResult {
-    std::string name;
+    CaseId id;
+    std::string name;  // the four fields joined with spaces
     Outcome outcome = Outcome::Pass;
     int iterations = 0;
     int failures = 0;
@@ -54,8 +76,19 @@ private:
     void runRs485(std::vector<TestResult>& out);
     void runUsb(std::vector<TestResult>& out);
 
-    TestResult runCase(const std::string& name, DeviceNode& a, DeviceNode& b, const Iteration& iteration);
+    // Resets both boards, then calls `iteration(0 .. count-1)`; every failing iteration is counted.
+    TestResult runCase(const CaseId& id, DeviceNode& a, DeviceNode& b, int count, const Iteration& iteration);
+
+    // One complete exchange, returns the first error or a mismatch.
+    Status i2cWriteCheck(DeviceNode& master, DeviceNode& slave, uint8_t addr, const Bytes& payload);
+    Status i2cReadCheck(DeviceNode& master, DeviceNode& slave, uint8_t addr, const Bytes& reply);
+    Status i2cWriteReadCheck(DeviceNode& master, DeviceNode& slave, uint8_t addr, const Bytes& written, const Bytes& reply);
+    Status rs485Check(DeviceNode& tx, DeviceNode& rx, const Bytes& payload);
+    Status rs485EchoCheck(DeviceNode& tx, DeviceNode& echoer, const Bytes& payload);
+
+    Bytes randomBytes(size_t len);
     Bytes randomPayload();
+    std::vector<std::pair<std::string, Bytes>> patterns() const;
     static Status expectEqual(const char* what, const Bytes& want, const Bytes& got);
     void log(const std::string& s) const {
         if (log_) log_(s);
