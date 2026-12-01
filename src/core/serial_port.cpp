@@ -23,7 +23,7 @@ struct SerialPort::Impl {
     std::string name;
 };
 
-static std::string lastErrorText(DWORD err) {
+static std::string LastErrorText(DWORD err) {
     char* buf = nullptr;
     DWORD n =
         FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
@@ -40,7 +40,7 @@ SerialPort::~SerialPort() {
     if (impl_ && impl_->handle != INVALID_HANDLE_VALUE) CloseHandle(impl_->handle);
 }
 
-Result<std::unique_ptr<SerialPort>> SerialPort::open(const SerialConfig& cfg) {
+Result<std::unique_ptr<SerialPort>> SerialPort::Open(const SerialConfig& cfg) {
     using R = Result<std::unique_ptr<SerialPort>>;
 
     std::string path = cfg.port;
@@ -48,7 +48,7 @@ Result<std::unique_ptr<SerialPort>> SerialPort::open(const SerialConfig& cfg) {
 
     HANDLE h = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) {
-        return R::fail(Err::Io, "cannot open " + cfg.port + ": " + lastErrorText(GetLastError()));
+        return R::Fail(Err::Io, "cannot open " + cfg.port + ": " + LastErrorText(GetLastError()));
     }
 
     DCB dcb{};
@@ -56,7 +56,7 @@ Result<std::unique_ptr<SerialPort>> SerialPort::open(const SerialConfig& cfg) {
     if (!GetCommState(h, &dcb)) {
         DWORD e = GetLastError();
         CloseHandle(h);
-        return R::fail(Err::Io, "GetCommState: " + lastErrorText(e));
+        return R::Fail(Err::Io, "GetCommState: " + LastErrorText(e));
     }
     dcb.BaudRate = cfg.baud;
     dcb.ByteSize = 8;
@@ -75,7 +75,7 @@ Result<std::unique_ptr<SerialPort>> SerialPort::open(const SerialConfig& cfg) {
     if (!SetCommState(h, &dcb)) {
         DWORD e = GetLastError();
         CloseHandle(h);
-        return R::fail(Err::Io, "SetCommState: " + lastErrorText(e));
+        return R::Fail(Err::Io, "SetCommState: " + LastErrorText(e));
     }
     SetupComm(h, 4096, 4096);
 
@@ -85,10 +85,10 @@ Result<std::unique_ptr<SerialPort>> SerialPort::open(const SerialConfig& cfg) {
     std::unique_ptr<SerialPort> p(new SerialPort);
     p->impl_->handle = h;
     p->impl_->name = cfg.port;
-    return R::success(std::move(p));
+    return R::Success(std::move(p));
 }
 
-std::vector<std::string> SerialPort::listPorts() {
+std::vector<std::string> SerialPort::ListPorts() {
     std::vector<std::string> ports;
     std::vector<char> buf(65536);
     DWORD n = 0;
@@ -105,22 +105,22 @@ std::vector<std::string> SerialPort::listPorts() {
     return ports;
 }
 
-std::string SerialPort::name() const { return impl_->name; }
+std::string SerialPort::Name() const { return impl_->name; }
 
-Status SerialPort::write(const uint8_t* data, size_t len) {
+Status SerialPort::Write(const uint8_t* data, size_t len) {
     size_t sent = 0;
     while (sent < len) {
         DWORD n = 0;
         if (!WriteFile(impl_->handle, data + sent, static_cast<DWORD>(len - sent), &n, nullptr)) {
-            return Status::fail(Err::Io, "WriteFile: " + lastErrorText(GetLastError()));
+            return Status::Fail(Err::Io, "WriteFile: " + LastErrorText(GetLastError()));
         }
-        if (n == 0) return Status::fail(Err::Io, "WriteFile wrote 0 bytes");
+        if (n == 0) return Status::Fail(Err::Io, "WriteFile wrote 0 bytes");
         sent += n;
     }
-    return Status::success();
+    return Status::Success();
 }
 
-Result<size_t> SerialPort::read(uint8_t* buf, size_t maxLen, int timeoutMs) {
+Result<size_t> SerialPort::Read(uint8_t* buf, size_t maxLen, int timeoutMs) {
     if (timeoutMs < 1) timeoutMs = 1;
     if (timeoutMs != impl_->currentTimeoutMs) {
         // Documented Win32 combination: return as soon as one byte is available, give up after the constant.
@@ -130,18 +130,18 @@ Result<size_t> SerialPort::read(uint8_t* buf, size_t maxLen, int timeoutMs) {
         to.ReadTotalTimeoutConstant = static_cast<DWORD>(timeoutMs);
         to.WriteTotalTimeoutConstant = 1000;
         if (!SetCommTimeouts(impl_->handle, &to)) {
-            return Result<size_t>::fail(Err::Io, "SetCommTimeouts: " + lastErrorText(GetLastError()));
+            return Result<size_t>::Fail(Err::Io, "SetCommTimeouts: " + LastErrorText(GetLastError()));
         }
         impl_->currentTimeoutMs = timeoutMs;
     }
     DWORD n = 0;
     if (!ReadFile(impl_->handle, buf, static_cast<DWORD>(maxLen), &n, nullptr)) {
-        return Result<size_t>::fail(Err::Io, "ReadFile: " + lastErrorText(GetLastError()));
+        return Result<size_t>::Fail(Err::Io, "ReadFile: " + LastErrorText(GetLastError()));
     }
-    return Result<size_t>::success(static_cast<size_t>(n));
+    return Result<size_t>::Success(static_cast<size_t>(n));
 }
 
-void SerialPort::discardInput() { PurgeComm(impl_->handle, PURGE_RXCLEAR); }
+void SerialPort::DiscardInput() { PurgeComm(impl_->handle, PURGE_RXCLEAR); }
 
 }  // namespace bt
 
@@ -154,16 +154,16 @@ struct SerialPort::Impl {};
 SerialPort::SerialPort() : impl_(new Impl) {}
 SerialPort::~SerialPort() = default;
 
-Result<std::unique_ptr<SerialPort>> SerialPort::open(const SerialConfig&) {
-    return Result<std::unique_ptr<SerialPort>>::fail(Err::NotSupported,
+Result<std::unique_ptr<SerialPort>> SerialPort::Open(const SerialConfig&) {
+    return Result<std::unique_ptr<SerialPort>>::Fail(Err::NotSupported,
                                                      "serial port is only implemented for Windows");
 }
 
-std::vector<std::string> SerialPort::listPorts() { return {}; }
-std::string SerialPort::name() const { return "(unsupported)"; }
-Status SerialPort::write(const uint8_t*, size_t) { return Status::fail(Err::NotSupported); }
-Result<size_t> SerialPort::read(uint8_t*, size_t, int) { return Result<size_t>::fail(Err::NotSupported); }
-void SerialPort::discardInput() {}
+std::vector<std::string> SerialPort::ListPorts() { return {}; }
+std::string SerialPort::Name() const { return "(unsupported)"; }
+Status SerialPort::Write(const uint8_t*, size_t) { return Status::Fail(Err::NotSupported); }
+Result<size_t> SerialPort::Read(uint8_t*, size_t, int) { return Result<size_t>::Fail(Err::NotSupported); }
+void SerialPort::DiscardInput() {}
 
 }  // namespace bt
 

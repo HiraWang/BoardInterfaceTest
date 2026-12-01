@@ -16,7 +16,7 @@ enum class Err {
     Device         // device answered "ERR <something else>"
 };
 
-inline const char* toString(Err e) {
+inline const char* ToString(Err e) {
     switch (e) {
     case Err::Ok: return "OK";
     case Err::Timeout: return "TIMEOUT";
@@ -34,20 +34,20 @@ struct Status {
     Err code = Err::Ok;
     std::string message;
 
-    bool ok() const { return code == Err::Ok; }
-    explicit operator bool() const { return ok(); }
+    bool Ok() const { return code == Err::Ok; }
+    explicit operator bool() const { return Ok(); }
 
-    static Status success() { return Status{}; }
-    static Status fail(Err c, std::string msg = {}) {
+    static Status Success() { return Status{}; }
+    static Status Fail(Err c, std::string msg = {}) {
         Status s;
         s.code = c;
         s.message = std::move(msg);
         return s;
     }
 
-    std::string describe() const {
-        if (ok()) return "OK";
-        std::string text = toString(code);
+    std::string Describe() const {
+        if (Ok()) return "OK";
+        std::string text = ToString(code);
         if (!message.empty()) text += ": " + message;
         return text;
     }
@@ -57,7 +57,7 @@ struct Status {
 #define BT_RETURN_IF_ERROR(expr)                 \
     do {                                         \
         ::bt::Status bt_status_ = (expr);        \
-        if (!bt_status_.ok()) return bt_status_; \
+        if (!bt_status_.Ok()) return bt_status_; \
     } while (0)
 
 template <typename T>
@@ -65,20 +65,20 @@ struct Result {
     Status status;
     T value{};
 
-    bool ok() const { return status.ok(); }
-    explicit operator bool() const { return ok(); }
+    bool Ok() const { return status.Ok(); }
+    explicit operator bool() const { return Ok(); }
 
-    static Result success(T v) {
+    static Result Success(T v) {
         Result r;
         r.value = std::move(v);
         return r;
     }
-    static Result fail(Status s) {
+    static Result Fail(Status s) {
         Result r;
         r.status = std::move(s);
         return r;
     }
-    static Result fail(Err code, std::string message = {}) { return fail(Status::fail(code, std::move(message))); }
+    static Result Fail(Err code, std::string message = {}) { return Fail(Status::Fail(code, std::move(message))); }
 };
 
 }  // namespace bt

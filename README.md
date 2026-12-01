@@ -12,7 +12,7 @@ src/core/   不依賴 Qt 的核心函式庫 bt_core（GUI 之後直接重用）
   serial_port.*           Win32 序列埠（ITransport 實作）
   line_channel.*          一行指令 / 一行回覆
   protocol.h              指令字串（唯一定義處，韌體需對照）
-  device_node.*           單一板子的 API：i2cMasterWrite()、rs485Send() ...
+  device_node.*           單一板子的 API：I2cMasterWrite()、Rs485Send() ...
   test_runner.*           雙向測試流程、隨機 payload、統計
   mock_device.*           模擬板子，沒有硬體也能跑完整流程
 src/cli/main.cpp          命令列程式 boardtest

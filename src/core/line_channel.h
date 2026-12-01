@@ -17,18 +17,18 @@ public:
 
     explicit LineChannel(std::unique_ptr<ITransport> transport);
 
-    void setTrace(Trace trace) { trace_ = std::move(trace); }
-    std::string name() const { return transport_->name(); }
+    void SetTrace(Trace trace) { trace_ = std::move(trace); }
+    std::string Name() const { return transport_->Name(); }
 
     // Sends "<cmd>\n" and waits for one reply line.
     //   "OK"            -> success, value ""
     //   "OK <payload>"  -> success, value "<payload>"
     //   "ERR NACK"      -> Err::Nack,  "ERR TIMEOUT" -> Err::Timeout, other ERR -> Err::Device
     //   anything else   -> Err::Protocol; no reply in time -> Err::Timeout
-    Result<std::string> transact(const std::string& cmd, int timeoutMs);
+    Result<std::string> Transact(const std::string& cmd, int timeoutMs);
 
 private:
-    Result<std::string> readLine(int timeoutMs);
+    Result<std::string> ReadLine(int timeoutMs);
 
     std::unique_ptr<ITransport> transport_;
     std::string rx_;

@@ -16,39 +16,39 @@ class DeviceNode {
 public:
     DeviceNode(std::string label, std::unique_ptr<LineChannel> channel);
 
-    const std::string& label() const { return label_; }
-    void setTrace(LineChannel::Trace trace) { channel_->setTrace(std::move(trace)); }
+    const std::string& Label() const { return label_; }
+    void SetTrace(LineChannel::Trace trace) { channel_->SetTrace(std::move(trace)); }
 
     // Time allowed for a command that has no waiting of its own.
-    void setCommandTimeoutMs(int ms) { cmdTimeoutMs_ = ms; }
+    void SetCommandTimeoutMs(int ms) { cmdTimeoutMs_ = ms; }
 
     // Escape hatch: send any command line, get the reply payload.
-    Result<std::string> raw(const std::string& command, int extraTimeoutMs = 0);
+    Result<std::string> Raw(const std::string& command, int extraTimeoutMs = 0);
 
     // --- common
-    Result<std::string> ping();  // firmware id string
-    Status reset();
+    Result<std::string> Ping();  // firmware id string
+    Status Reset();
 
     // --- I2C
-    Status i2cSetSpeed(uint32_t hz);
-    Status i2cSlaveArm(uint8_t addr7, const Bytes& readReply = {});
-    Result<Bytes> i2cSlaveFetch(int timeoutMs);
-    Status i2cMasterWrite(uint8_t addr7, const Bytes& data);  // Err::Nack when nobody answers
-    Result<Bytes> i2cMasterRead(uint8_t addr7, size_t len);
-    Result<Bytes> i2cMasterWriteRead(uint8_t addr7, const Bytes& data, size_t readLen);  // repeated start
+    Status I2cSetSpeed(uint32_t hz);
+    Status I2cSlaveArm(uint8_t addr7, const Bytes& readReply = {});
+    Result<Bytes> I2cSlaveFetch(int timeoutMs);
+    Status I2cMasterWrite(uint8_t addr7, const Bytes& data);  // Err::Nack when nobody answers
+    Result<Bytes> I2cMasterRead(uint8_t addr7, size_t len);
+    Result<Bytes> I2cMasterWriteRead(uint8_t addr7, const Bytes& data, size_t readLen);  // repeated start
 
     // --- RS485
-    Status rs485Config(uint32_t baud, const std::string& format = proto::kRs485DefaultFormat);
-    Status rs485Echo(bool on);
-    Status rs485RxArm();
-    Status rs485Send(const Bytes& data);
-    Result<Bytes> rs485RxFetch(int timeoutMs);
+    Status Rs485Config(uint32_t baud, const std::string& format = proto::kRs485DefaultFormat);
+    Status Rs485Echo(bool on);
+    Status Rs485RxArm();
+    Status Rs485Send(const Bytes& data);
+    Result<Bytes> Rs485RxFetch(int timeoutMs);
 
     // --- USB: not defined yet
-    Status usbSelfTest();
+    Status UsbSelfTest();
 
 private:
-    Result<Bytes> toBytes(const Result<std::string>& r);
+    Result<Bytes> ToBytes(const Result<std::string>& r);
 
     std::string label_;
     std::unique_ptr<LineChannel> channel_;

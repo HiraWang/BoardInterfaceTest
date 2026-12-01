@@ -6,7 +6,7 @@
 
 namespace bt {
 
-void MockDevice::resetState() {
+void MockDevice::ResetState() {
     i2cArmed_ = false;
     i2cReadReply_.clear();
     i2cHasRx_ = false;
@@ -21,28 +21,28 @@ void MockDevice::resetState() {
 
 // ---- bus side (what the peer sees) ----------------------------------------
 
-bool MockDevice::busI2cWrite(uint8_t addr, const Bytes& data) {
+bool MockDevice::BusI2cWrite(uint8_t addr, const Bytes& data) {
     if (!i2cArmed_ || addr != i2cAddr_) return false;  // NACK
     i2cRx_ = data;
     i2cHasRx_ = true;
     return true;
 }
 
-bool MockDevice::busI2cRead(uint8_t addr, size_t len, Bytes& out) {
+bool MockDevice::BusI2cRead(uint8_t addr, size_t len, Bytes& out) {
     if (!i2cArmed_ || addr != i2cAddr_) return false;  // NACK
     out = i2cReadReply_;
     out.resize(len, 0xFF);  // a real slave that runs out of data leaves the bus high
     return true;
 }
 
-void MockDevice::busRs485Receive(const Bytes& data, uint32_t baud, const std::string& format) {
+void MockDevice::BusRs485Receive(const Bytes& data, uint32_t baud, const std::string& format) {
     // Different line settings: a real receiver sees garbage or framing errors; the mock just loses the frame.
     if (baud != rs485Baud_ || format != rs485Format_) return;
 
     if (rs485Echo_) {
         if (inEcho_ || !peer_) return;
         inEcho_ = true;
-        peer_->busRs485Receive(invertBits(data), rs485Baud_, rs485Format_);
+        peer_->BusRs485Receive(InvertBits(data), rs485Baud_, rs485Format_);
         inEcho_ = false;
         return;
     }
@@ -55,16 +55,16 @@ void MockDevice::busRs485Receive(const Bytes& data, uint32_t baud, const std::st
 
 namespace {
 
-std::string ok(const std::string& payload = {}) { return payload.empty() ? "OK" : "OK " + payload; }
-std::string err(const char* code) { return std::string("ERR ") + code; }
+std::string OkReply(const std::string& payload = {}) { return payload.empty() ? "OK" : "OK " + payload; }
+std::string ErrorReply(const char* code) { return std::string("ERR ") + code; }
 
-bool validFormat(const std::string& f) {
+bool ValidFormat(const std::string& f) {
     return f.size() == 3 && f[0] >= '5' && f[0] <= '9' && (f[1] == 'N' || f[1] == 'E' || f[1] == 'O') &&
            (f[2] == '1' || f[2] == '2');
 }
 
 // Fault injection: flip the lowest bit of the first byte.
-void corruptIf(bool enabled, Bytes& data) {
+void CorruptIf(bool enabled, Bytes& data) {
     if (enabled && !data.empty()) data[0] ^= 0x01;
 }
 
@@ -76,25 +76,25 @@ public:
         for (std::string w; in >> w;) words_.push_back(w);
     }
 
-    bool empty() const { return words_.empty(); }
-    const std::string& command() const { return words_[0]; }
-    bool has(size_t i) const { return i < words_.size(); }
-    std::string text(size_t i, const std::string& fallback) const { return has(i) ? words_[i] : fallback; }
+    bool Empty() const { return words_.empty(); }
+    const std::string& Command() const { return words_[0]; }
+    bool Has(size_t i) const { return i < words_.size(); }
+    std::string Text(size_t i, const std::string& fallback) const { return Has(i) ? words_[i] : fallback; }
 
-    bool number(size_t i, uint32_t& out) const { return has(i) && parseUint(words_[i], out); }
-    bool bytes(size_t i, Bytes& out) const { return has(i) && fromHex(words_[i], out); }
+    bool Number(size_t i, uint32_t& out) const { return Has(i) && ParseUint(words_[i], out); }
+    bool Payload(size_t i, Bytes& out) const { return Has(i) && FromHex(words_[i], out); }
 
-    bool addr7(size_t i, uint8_t& out) const {
+    bool Addr7(size_t i, uint8_t& out) const {
         uint32_t v;
-        if (!number(i, v) || v > 0x7F) return false;
+        if (!Number(i, v) || v > 0x7F) return false;
         out = static_cast<uint8_t>(v);
         return true;
     }
 
     // Read length of an I2C transfer: 1 .. 255 bytes.
-    bool readLen(size_t i, size_t& out) const {
+    bool ReadLen(size_t i, size_t& out) const {
         uint32_t v;
-        if (!number(i, v) || v == 0 || v > 255) return false;
+        if (!Number(i, v) || v == 0 || v > 255) return false;
         out = v;
         return true;
     }
@@ -105,134 +105,134 @@ private:
 
 }  // namespace
 
-std::string MockDevice::handle(const std::string& line) {
+std::string MockDevice::Handle(const std::string& line) {
     using namespace proto::cmd;
     using namespace proto::errcode;
 
     const Words w(line);
-    if (w.empty()) return err(kBadCmd);
-    const std::string& command = w.command();
+    if (w.Empty()) return ErrorReply(kBadCmd);
+    const std::string& command = w.Command();
 
-    if (command == kPing) return ok(id_);
+    if (command == kPing) return OkReply(id_);
 
     if (command == kReset) {
-        resetState();
-        return ok();
+        ResetState();
+        return OkReply();
     }
 
     // ---- I2C
     if (command == kI2cSpeed) {
         uint32_t hz;
-        return w.number(1, hz) && hz > 0 ? ok() : err(kBadArg);
+        return w.Number(1, hz) && hz > 0 ? OkReply() : ErrorReply(kBadArg);
     }
 
     if (command == kI2cSlaveArm) {
         uint8_t addr;
         Bytes reply;
-        if (!w.addr7(1, addr)) return err(kBadArg);
-        if (w.has(2) && !w.bytes(2, reply)) return err(kBadArg);
+        if (!w.Addr7(1, addr)) return ErrorReply(kBadArg);
+        if (w.Has(2) && !w.Payload(2, reply)) return ErrorReply(kBadArg);
         i2cArmed_ = true;
         i2cAddr_ = addr;
         i2cReadReply_ = reply;
         i2cHasRx_ = false;
-        return ok();
+        return OkReply();
     }
 
     if (command == kI2cSlaveFetch) {
-        if (!i2cHasRx_) return err(kTimeout);  // the mock does not really wait
+        if (!i2cHasRx_) return ErrorReply(kTimeout);  // the mock does not really wait
         i2cHasRx_ = false;
-        return ok(toHex(i2cRx_));
+        return OkReply(ToHex(i2cRx_));
     }
 
     if (command == kI2cMasterWrite) {
         uint8_t addr;
         Bytes data;
-        if (!w.addr7(1, addr) || !w.bytes(2, data)) return err(kBadArg);
-        if (!peer_) return err(kNoPeer);
-        corruptIf(corruptI2c_, data);
-        return peer_->busI2cWrite(addr, data) ? ok() : err(kNack);
+        if (!w.Addr7(1, addr) || !w.Payload(2, data)) return ErrorReply(kBadArg);
+        if (!peer_) return ErrorReply(kNoPeer);
+        CorruptIf(corruptI2c_, data);
+        return peer_->BusI2cWrite(addr, data) ? OkReply() : ErrorReply(kNack);
     }
 
     if (command == kI2cMasterRead) {
         uint8_t addr;
         size_t len;
-        if (!w.addr7(1, addr) || !w.readLen(2, len)) return err(kBadArg);
-        if (!peer_) return err(kNoPeer);
+        if (!w.Addr7(1, addr) || !w.ReadLen(2, len)) return ErrorReply(kBadArg);
+        if (!peer_) return ErrorReply(kNoPeer);
         Bytes got;
-        return peer_->busI2cRead(addr, len, got) ? ok(toHex(got)) : err(kNack);
+        return peer_->BusI2cRead(addr, len, got) ? OkReply(ToHex(got)) : ErrorReply(kNack);
     }
 
     if (command == kI2cMasterWriteRead) {
         uint8_t addr;
         Bytes data;
         size_t len;
-        if (!w.addr7(1, addr) || !w.bytes(2, data) || !w.readLen(3, len)) return err(kBadArg);
-        if (!peer_) return err(kNoPeer);
-        corruptIf(corruptI2c_, data);
-        if (!peer_->busI2cWrite(addr, data)) return err(kNack);
+        if (!w.Addr7(1, addr) || !w.Payload(2, data) || !w.ReadLen(3, len)) return ErrorReply(kBadArg);
+        if (!peer_) return ErrorReply(kNoPeer);
+        CorruptIf(corruptI2c_, data);
+        if (!peer_->BusI2cWrite(addr, data)) return ErrorReply(kNack);
         Bytes got;
-        return peer_->busI2cRead(addr, len, got) ? ok(toHex(got)) : err(kNack);
+        return peer_->BusI2cRead(addr, len, got) ? OkReply(ToHex(got)) : ErrorReply(kNack);
     }
 
     // ---- RS485
     if (command == kRs485Config) {
         uint32_t baud;
-        const std::string format = w.text(2, proto::kRs485DefaultFormat);
-        if (!w.number(1, baud) || baud == 0 || !validFormat(format)) return err(kBadArg);
+        const std::string format = w.Text(2, proto::kRs485DefaultFormat);
+        if (!w.Number(1, baud) || baud == 0 || !ValidFormat(format)) return ErrorReply(kBadArg);
         rs485Baud_ = baud;
         rs485Format_ = format;
-        return ok();
+        return OkReply();
     }
 
     if (command == kRs485Echo) {
         uint32_t on;
-        if (!w.number(1, on) || on > 1) return err(kBadArg);
+        if (!w.Number(1, on) || on > 1) return ErrorReply(kBadArg);
         rs485Echo_ = on == 1;
-        return ok();
+        return OkReply();
     }
 
     if (command == kRs485RxArm) {
         rs485Armed_ = true;
         rs485HasRx_ = false;
-        return ok();
+        return OkReply();
     }
 
     if (command == kRs485Send) {
         Bytes data;
-        if (!w.bytes(1, data)) return err(kBadArg);
-        if (!peer_) return err(kNoPeer);
-        corruptIf(corruptRs485_, data);
-        peer_->busRs485Receive(data, rs485Baud_, rs485Format_);
-        return ok();
+        if (!w.Payload(1, data)) return ErrorReply(kBadArg);
+        if (!peer_) return ErrorReply(kNoPeer);
+        CorruptIf(corruptRs485_, data);
+        peer_->BusRs485Receive(data, rs485Baud_, rs485Format_);
+        return OkReply();
     }
 
     if (command == kRs485RxFetch) {
-        if (!rs485HasRx_) return err(kTimeout);
+        if (!rs485HasRx_) return ErrorReply(kTimeout);
         rs485HasRx_ = false;
-        return ok(toHex(rs485Rx_));
+        return OkReply(ToHex(rs485Rx_));
     }
 
-    return err(kBadCmd);
+    return ErrorReply(kBadCmd);
 }
 
 // ---- transport ------------------------------------------------------------
 
-Status MockTransport::write(const uint8_t* data, size_t len) {
+Status MockTransport::Write(const uint8_t* data, size_t len) {
     in_.append(reinterpret_cast<const char*>(data), len);
     size_t nl;
     while ((nl = in_.find('\n')) != std::string::npos) {
         std::string line = in_.substr(0, nl);
         in_.erase(0, nl + 1);
-        out_ += device_->handle(line) + "\n";
+        out_ += device_->Handle(line) + "\n";
     }
-    return Status::success();
+    return Status::Success();
 }
 
-Result<size_t> MockTransport::read(uint8_t* buf, size_t maxLen, int) {
+Result<size_t> MockTransport::Read(uint8_t* buf, size_t maxLen, int) {
     size_t n = std::min(maxLen, out_.size());
     std::copy(out_.begin(), out_.begin() + static_cast<std::ptrdiff_t>(n), buf);
     out_.erase(0, n);
-    return Result<size_t>::success(n);  // 0 = nothing to say, behaves like a timeout
+    return Result<size_t>::Success(n);  // 0 = nothing to say, behaves like a timeout
 }
 
 }  // namespace bt

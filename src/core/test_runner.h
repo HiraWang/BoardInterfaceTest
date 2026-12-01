@@ -14,8 +14,8 @@ namespace bt {
 enum class Iface { I2C, RS485, USB };
 enum class Outcome { Pass, Fail, Skip };
 
-const char* toString(Iface i);
-const char* toString(Outcome o);
+const char* ToString(Iface i);
+const char* ToString(Outcome o);
 
 // Nothing here depends on the DUT's real specification: every value is a default that the command line can override.
 struct TestOptions {
@@ -67,7 +67,7 @@ public:
 
     TestRunner(DeviceNode& arduino, DeviceNode& dut, TestOptions options, Logger log = {});
 
-    std::vector<TestResult> run(const std::vector<Iface>& interfaces);
+    std::vector<TestResult> Run(const std::vector<Iface>& interfaces);
 
 private:
     using Iteration = std::function<Status(int)>;  // one iteration of a case, gets its index
@@ -91,30 +91,30 @@ private:
         Bytes data;
     };
 
-    void runI2c(std::vector<TestResult>& out);
-    void addI2cCasesPerSpeed(CaseGroup& cases, const I2cLink& link);
-    void addI2cCasesOnce(CaseGroup& cases, const I2cLink& link);
-    void runRs485(std::vector<TestResult>& out);
-    void addRs485Cases(std::vector<TestResult>& out, const Rs485Link& link);
-    void runUsb(std::vector<TestResult>& out);
+    void RunI2c(std::vector<TestResult>& out);
+    void AddI2cCasesPerSpeed(CaseGroup& cases, const I2cLink& link);
+    void AddI2cCasesOnce(CaseGroup& cases, const I2cLink& link);
+    void RunRs485(std::vector<TestResult>& out);
+    void AddRs485Cases(std::vector<TestResult>& out, const Rs485Link& link);
+    void RunUsb(std::vector<TestResult>& out);
 
     // Resets both boards, then calls `iteration(0 .. count-1)`; every failing iteration is counted.
-    TestResult runCase(const CaseId& id, DeviceNode& boardA, DeviceNode& boardB, int count,
+    TestResult RunCase(const CaseId& id, DeviceNode& boardA, DeviceNode& boardB, int count,
                        const Iteration& iteration);
 
     // One complete exchange, returns the first error or a mismatch.
-    Status i2cWriteCheck(DeviceNode& master, DeviceNode& slave, uint8_t addr, const Bytes& payload);
-    Status i2cReadCheck(DeviceNode& master, DeviceNode& slave, uint8_t addr, const Bytes& reply);
-    Status i2cWriteReadCheck(DeviceNode& master, DeviceNode& slave, uint8_t addr, const Bytes& written,
+    Status I2cWriteCheck(DeviceNode& master, DeviceNode& slave, uint8_t addr, const Bytes& payload);
+    Status I2cReadCheck(DeviceNode& master, DeviceNode& slave, uint8_t addr, const Bytes& reply);
+    Status I2cWriteReadCheck(DeviceNode& master, DeviceNode& slave, uint8_t addr, const Bytes& written,
                              const Bytes& reply);
-    Status rs485Check(DeviceNode& tx, DeviceNode& rx, const Bytes& payload);
-    Status rs485EchoCheck(DeviceNode& tx, DeviceNode& echoer, const Bytes& payload);
+    Status Rs485Check(DeviceNode& tx, DeviceNode& rx, const Bytes& payload);
+    Status Rs485EchoCheck(DeviceNode& tx, DeviceNode& echoer, const Bytes& payload);
 
-    Bytes randomBytes(size_t len);
-    Bytes randomPayload();
-    std::vector<Pattern> patterns() const;
-    static Status expectEqual(const char* what, const Bytes& want, const Bytes& got);
-    void log(const std::string& text) const {
+    Bytes RandomBytes(size_t len);
+    Bytes RandomPayload();
+    std::vector<Pattern> Patterns() const;
+    static Status ExpectEqual(const char* what, const Bytes& want, const Bytes& got);
+    void Log(const std::string& text) const {
         if (log_) log_(text);
     }
 

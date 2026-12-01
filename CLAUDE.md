@@ -21,7 +21,7 @@
   `main.cpp` → `TestRunner` / `DeviceNode` → `LineChannel` → `ITransport` ← `SerialPort` / `MockTransport`（含 `MockDevice`）
   - `DeviceNode`：唯一對外板子 API，上層不得直接操作 `LineChannel` 或指令字串。
   - `protocol.h`：PC 端唯一定義指令字串格式的地方。
-  - `TestRunner::runCase()`：所有測項共用骨架，單次交換邏輯由傳入的 lambda 決定。
+  - `TestRunner::RunCase()`：所有測項共用骨架，單次交換邏輯由傳入的 lambda 決定。
 - **協定與硬體慣例**：
   - 指令格式：一行一指令；回覆 `OK [payload]` 或 `ERR <CODE> [說明]`；Hex 資料不含空白，空資料用 `-`；數值支援十進位或 `0x`。
   - I2C 位址一律使用 **7-bit**（`0x08`～`0x77`）；STM32 HAL 的位址參數慣例是左移 1 bit（實際以所用 HAL 版本為準，尚未查證），寫 STM32 韌體時要留意轉換。
@@ -29,11 +29,16 @@
   - 報告對齊：`CaseId`（iface, item, dir, setting）交由 `main.cpp` 依最寬欄位自動對齊，勿手動拼接空白。
   - 退出碼：`0` 全部通過（含 SKIP）、`1` 有測試失敗、`2` 用法或連線錯誤。
   - CMake：`CMakeLists.txt` 沿用 `MCUControllerCPP` 風格；Qt 僅在 `BT_BUILD_GUI=ON` 時載入。
+- **命名慣例**：
+  - 函式與方法（含單字名稱與 static 工廠）一律 **PascalCase**：`ToHex()`、`I2cSlaveArm()`、`Ok()`、`Status::Fail()`。
+  - 變數、參數、struct 欄位用 camelCase；私有成員再加底線結尾（`rng_`）；存放 lambda 的區域變數也算變數（`setSpeed`）。
+  - 常數用 `k` 前綴（`kRs485DefaultBaud`、`proto::cmd::kPing`）；型別與列舉值用 PascalCase。
+  - 函式名稱不可與型別同名（例如 `Bytes`、`Err`），會在該作用域遮蔽型別。
 
 ## 4. 修改同步檢查清單（Checklist）
 修改特定功能時，**必須同步更新**以下所有對應檔案：
 - **修改協定或新增指令**：`protocol.h` → `device_node.h/.cpp` → `mock_device.cpp` → `docs/PROTOCOL.md`。
-- **新增或修改測項**：`protocol.h` → `device_node` → `mock_device.cpp` → `test_runner.cpp` → `main.cpp`（`makeOptions()` 與 help 文字）→ `README.md`（測項表、預設參數表、「預設共 N 項」總數）→ `docs/OPEN_ITEMS.md`。
+- **新增或修改測項**：`protocol.h` → `device_node` → `mock_device.cpp` → `test_runner.cpp` → `main.cpp`（`MakeOptions()` 與 help 文字）→ `README.md`（測項表、預設參數表、「預設共 N 項」總數）→ `docs/OPEN_ITEMS.md`。
 - **更新 `docs/OPEN_ITEMS.md`**：此檔為待確認事項的唯一正本，不在 Claude Project 或其他地方維護副本；只需修改 repo 內這份。
 
 ## 5. 編譯與驗證流程（無硬體環境）
@@ -73,6 +78,6 @@
 4. **回報原則**：回報驗證結果時，必須明確註明「僅於模擬板（Mock）驗證，尚未經真實硬體與時序測試」。
 
 ## 6. 硬體與平台備忘
-- `SerialPort` 僅實作 Win32 API，非 Windows 平台呼叫 `open()` 會回傳 `NotSupported`（僅能執行 `selftest` 與 `--mock`）。
+- `SerialPort` 僅實作 Win32 API，非 Windows 平台呼叫 `Open()` 會回傳 `NotSupported`（僅能執行 `selftest` 與 `--mock`）。
 - Arduino `Wire` 緩衝區上限 32 bytes（I2C 預設最大長度 32）；開序列埠會觸發自動 reset（`--reset-delay` 預設 2000 ms）。
 - 基準驗證（DUE 與 UNO 互測）尚未執行；UNO 為 5V 邏輯，與 3.3V 裝置互接需加 level shifter。

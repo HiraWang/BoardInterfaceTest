@@ -15,22 +15,22 @@ class MockDevice {
 public:
     explicit MockDevice(std::string firmwareId) : id_(std::move(firmwareId)) {}
 
-    void connect(MockDevice* peer) { peer_ = peer; }
+    void Connect(MockDevice* peer) { peer_ = peer; }
 
     // Fault injection: flip one bit in every frame / write this device transmits.
-    void setRs485Corruption(bool on) { corruptRs485_ = on; }
-    void setI2cCorruption(bool on) { corruptI2c_ = on; }
+    void SetRs485Corruption(bool on) { corruptRs485_ = on; }
+    void SetI2cCorruption(bool on) { corruptI2c_ = on; }
 
     // Executes one command line, returns the reply line (no newline).
-    std::string handle(const std::string& line);
+    std::string Handle(const std::string& line);
 
 private:
-    void resetState();
+    void ResetState();
 
     // Called by the peer (the "bus").
-    bool busI2cWrite(uint8_t addr, const Bytes& data);
-    bool busI2cRead(uint8_t addr, size_t len, Bytes& out);
-    void busRs485Receive(const Bytes& data, uint32_t baud, const std::string& format);
+    bool BusI2cWrite(uint8_t addr, const Bytes& data);
+    bool BusI2cRead(uint8_t addr, size_t len, Bytes& out);
+    void BusRs485Receive(const Bytes& data, uint32_t baud, const std::string& format);
 
     std::string id_;
     MockDevice* peer_ = nullptr;
@@ -58,10 +58,10 @@ public:
     MockTransport(std::string name, std::shared_ptr<MockDevice> device)
         : name_(std::move(name)), device_(std::move(device)) {}
 
-    std::string name() const override { return name_; }
-    Status write(const uint8_t* data, size_t len) override;
-    Result<size_t> read(uint8_t* buf, size_t maxLen, int timeoutMs) override;
-    void discardInput() override { out_.clear(); }
+    std::string Name() const override { return name_; }
+    Status Write(const uint8_t* data, size_t len) override;
+    Result<size_t> Read(uint8_t* buf, size_t maxLen, int timeoutMs) override;
+    void DiscardInput() override { out_.clear(); }
 
 private:
     std::string name_;

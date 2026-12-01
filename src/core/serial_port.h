@@ -18,20 +18,20 @@ struct SerialConfig {
     bool dtr = true;
 };
 
-// Win32 serial port. On non-Windows hosts open() returns NotSupported (only so the code still builds).
+// Win32 serial port. On non-Windows hosts Open() returns NotSupported (only so the code still builds).
 class SerialPort : public ITransport {
 public:
-    static Result<std::unique_ptr<SerialPort>> open(const SerialConfig& cfg);
-    static std::vector<std::string> listPorts();
+    static Result<std::unique_ptr<SerialPort>> Open(const SerialConfig& cfg);
+    static std::vector<std::string> ListPorts();
 
     ~SerialPort() override;
     SerialPort(const SerialPort&) = delete;
     SerialPort& operator=(const SerialPort&) = delete;
 
-    std::string name() const override;
-    Status write(const uint8_t* data, size_t len) override;
-    Result<size_t> read(uint8_t* buf, size_t maxLen, int timeoutMs) override;
-    void discardInput() override;
+    std::string Name() const override;
+    Status Write(const uint8_t* data, size_t len) override;
+    Result<size_t> Read(uint8_t* buf, size_t maxLen, int timeoutMs) override;
+    void DiscardInput() override;
 
 private:
     SerialPort();

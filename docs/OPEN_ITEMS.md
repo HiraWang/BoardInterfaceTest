@@ -21,9 +21,9 @@ DUT 的規格與數量確認前，PC 端先把「不需要 DUT 規格」的測�
 | # | 項目 | 影響 | 程式中對應位置 | 原 firmware 可得知 |
 |---|------|------|----------------|--------------------|
 | 1 | DUT 板上實際有哪些介面、各有幾組（USB、I2C、RS485，以及有無 UART、SPI、CAN、GPIO、ADC 等） | 決定測試範圍；目前協定只假設每塊板各有 1 組 I2C 與 1 組 RS485，多組時要加通道編號 | `protocol.h`、`DeviceNode`、`TestRunner` | △ 只看得到有初始化的周邊；板上實際接出哪些介面要看線路圖 |
-| 2 | DUT 的 USB 是 device / host / OTG，以及 USB 類別（CDC、HID、MSC…） | 決定 USB 測試接法（PC 直連 DUT，或 Arduino 需要 USB host 能力） | `DeviceNode::usbSelfTest()`、`TestRunner::runUsb()`（目前回報 SKIP） | ✅ USB middleware 的設定 |
+| 2 | DUT 的 USB 是 device / host / OTG，以及 USB 類別（CDC、HID、MSC…） | 決定 USB 測試接法（PC 直連 DUT，或 Arduino 需要 USB host 能力） | `DeviceNode::UsbSelfTest()`、`TestRunner::RunUsb()`（目前回報 SKIP） | ✅ USB middleware 的設定 |
 | 3 | DUT 有無 ST-Link 虛擬 COM 或預留 debug UART，作為 PC 下指令的通道 | 決定 `--dut` 接哪個 COM port、baud 為何 | CLI 的 `--dut` / `--dut-baud` | △ 可看出 debug 輸出用哪個 UART 與 baud；有沒有 ST-Link 虛擬 COM 要看板子 |
-| 4 | RS485 實際協定（單純收發 or Modbus RTU）、DE/RE 控制方式、終端電阻 | 目前只假設「一方送 frame，另一方收 frame」 | `proto::rs485*`、`TestRunner::runRs485()` | △ 協定與 DE/RE 控制方式可查到；終端電阻要看線路圖 |
+| 4 | RS485 實際協定（單純收發 or Modbus RTU）、DE/RE 控制方式、終端電阻 | 目前只假設「一方送 frame，另一方收 frame」 | `proto::Rs485*`、`TestRunner::RunRs485()` | △ 協定與 DE/RE 控制方式可查到；終端電阻要看線路圖 |
 | 5 | I2C 位址、速率、DUT 的 I2C 規格限制 | 預設值為暫定，可用命令列參數覆寫 | `TestOptions`、`--i2c-*` | ✅ 可查到原產品用的位址與速率（不代表硬體上限） |
 | 6 | RS485 的 baud、資料格式、最大 frame 長度 | 同上 | `TestOptions`、`--rs485-*` | ✅ 可查到原產品用的設定（不代表硬體上限） |
 
