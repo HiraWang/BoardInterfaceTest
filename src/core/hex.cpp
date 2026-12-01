@@ -41,6 +41,12 @@ bool fromHex(const std::string& text, Bytes& out) {
     return true;
 }
 
+Bytes invertBits(const Bytes& data) {
+    Bytes inverted(data);
+    for (uint8_t& b : inverted) b = static_cast<uint8_t>(~b);
+    return inverted;
+}
+
 bool parseUint(const std::string& text, uint32_t& out) {
     if (text.empty()) return false;
     errno = 0;

@@ -14,6 +14,9 @@ std::string toHex(const Bytes& data);
 // Accepts upper/lower case, "-" means empty. Returns false on odd length / non-hex characters.
 bool fromHex(const std::string& text, Bytes& out);
 
+// Every byte bitwise inverted (the RS485 echo answer).
+Bytes invertBits(const Bytes& data);
+
 // Decimal or 0x-prefixed hex.
 bool parseUint(const std::string& text, uint32_t& out);
 

@@ -41,10 +41,8 @@ void MockDevice::busRs485Receive(const Bytes& data, uint32_t baud, const std::st
 
     if (rs485Echo_) {
         if (inEcho_ || !peer_) return;
-        Bytes inverted(data);
-        for (auto& b : inverted) b = static_cast<uint8_t>(~b);
         inEcho_ = true;
-        peer_->busRs485Receive(inverted, rs485Baud_, rs485Format_);
+        peer_->busRs485Receive(invertBits(data), rs485Baud_, rs485Format_);
         inEcho_ = false;
         return;
     }

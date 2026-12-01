@@ -70,14 +70,37 @@ public:
     std::vector<TestResult> run(const std::vector<Iface>& interfaces);
 
 private:
-    using Iteration = std::function<Status(int)>;
+    using Iteration = std::function<Status(int)>;  // one iteration of a case, gets its index
+    using Setup = std::function<Status()>;         // runs before every iteration of a case
+
+    class CaseGroup;  // cases that share report columns, boards and setup (defined in test_runner.cpp)
+
+    // One direction of a bus: who drives it and who answers.
+    struct I2cLink {
+        DeviceNode& master;
+        DeviceNode& slave;
+        uint8_t slaveAddr;
+    };
+    struct Rs485Link {
+        DeviceNode& tx;
+        DeviceNode& rx;
+    };
+
+    struct Pattern {
+        std::string name;
+        Bytes data;
+    };
 
     void runI2c(std::vector<TestResult>& out);
+    void addI2cCasesPerSpeed(CaseGroup& cases, const I2cLink& link);
+    void addI2cCasesOnce(CaseGroup& cases, const I2cLink& link);
     void runRs485(std::vector<TestResult>& out);
+    void addRs485Cases(std::vector<TestResult>& out, const Rs485Link& link);
     void runUsb(std::vector<TestResult>& out);
 
     // Resets both boards, then calls `iteration(0 .. count-1)`; every failing iteration is counted.
-    TestResult runCase(const CaseId& id, DeviceNode& a, DeviceNode& b, int count, const Iteration& iteration);
+    TestResult runCase(const CaseId& id, DeviceNode& boardA, DeviceNode& boardB, int count,
+                       const Iteration& iteration);
 
     // One complete exchange, returns the first error or a mismatch.
     Status i2cWriteCheck(DeviceNode& master, DeviceNode& slave, uint8_t addr, const Bytes& payload);
@@ -89,10 +112,10 @@ private:
 
     Bytes randomBytes(size_t len);
     Bytes randomPayload();
-    std::vector<std::pair<std::string, Bytes>> patterns() const;
+    std::vector<Pattern> patterns() const;
     static Status expectEqual(const char* what, const Bytes& want, const Bytes& got);
-    void log(const std::string& s) const {
-        if (log_) log_(s);
+    void log(const std::string& text) const {
+        if (log_) log_(text);
     }
 
     DeviceNode& arduino_;
