@@ -78,3 +78,9 @@ USB：未定義，報告顯示 SKIP。
 - GUI：之後在 `src/gui` 以 Qt 實作，直接重用 `bt_core`（`BT_BUILD_GUI=ON`）。
 - 目前序列埠只實作 Windows（Win32 API），其他平台僅能跑 `selftest` / `--mock`。
 - Windows 上的序列埠、MSVC 編譯尚未驗證，第一次編譯或接上真實 COM port 時若有問題要回報。
+
+## 六、韌體（尚未開始）
+
+- Arduino（UNO / DUE）測試韌體：尚未實作，需依 `docs/PROTOCOL.md` 實作指令處理。這是第二節「基準驗證」的前提，且不需要 DUT 規格，可先進行。
+- STM32（DUT）測試韌體：尚未實作，需等第一節的硬體規格確認。初始化方式盡量沿用 ST 官方 HAL 範例。
+  - PC 端與協定的 I2C 位址一律為 7-bit；STM32 HAL 的位址參數慣例是左移 1 bit（實際以所用 HAL 版本為準，尚未查證）。
