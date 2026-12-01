@@ -34,7 +34,7 @@
 修改特定功能時，**必須同步更新**以下所有對應檔案：
 - **修改協定或新增指令**：`protocol.h` → `device_node.h/.cpp` → `mock_device.cpp` → `docs/PROTOCOL.md`。
 - **新增或修改測項**：`protocol.h` → `device_node` → `mock_device.cpp` → `test_runner.cpp` → `main.cpp`（`makeOptions()` 與 help 文字）→ `README.md`（測項表、預設參數表、「預設共 N 項」總數）→ `docs/OPEN_ITEMS.md`。
-- **更新 `docs/OPEN_ITEMS.md`**：務必使用 `project_write` 同步更新 Claude Project「Board Interface Testing」內的 `claude/open_items.md`。
+- **更新 `docs/OPEN_ITEMS.md`**：此檔為待確認事項的唯一正本，不在 Claude Project 或其他地方維護副本；只需修改 repo 內這份。
 
 ## 5. 編譯與驗證流程（無硬體環境）
 1. **雙編譯器零警告檢查**：沙箱無 MSVC，新增或修改程式碼後，**必須同時用 `g++` 與 `clang++` 編譯**，確認無任何 warning。
