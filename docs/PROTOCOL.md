@@ -6,7 +6,10 @@ PC 對 Arduino 與 DUT 各用一條序列埠，使用同一套文字協定。
 - 數字：十進位或 `0x` 開頭十六進位。
 - 資料（payload）：十六進位字串，不加空白，例如 `DEADBEEF`；空資料以 `-` 表示。
 - 回覆：`OK` 或 `OK <payload>`；失敗為 `ERR <CODE> [說明]`。
-- `CODE`：`NACK`、`TIMEOUT`、`BAD_CMD`、`BAD_ARG`、`BUSY`、`NO_PEER` 等，PC 端只特別處理 `NACK`、`TIMEOUT`。
+- `CODE`：`NACK`、`TIMEOUT`、`BAD_CMD`（不認得的指令）、`BAD_ARG`（參數缺少或超出範圍）等，PC 端只特別處理 `NACK`、`TIMEOUT`，其他代碼一律視為板子錯誤。
+  - `NO_PEER` 只有模擬板（MockDevice）會回，代表匯流排另一端沒有板子，韌體不需要實作。
+  - `BUSY` 是保留給韌體使用的代碼，PC 端目前沒有用到。
+- PC 端的指令名稱與錯誤代碼統一定義在 `src/core/protocol.h`（`proto::cmd`、`proto::errcode`），韌體的拼寫以那裡為準。
 - 韌體應在收到 `RESET` 後回到乾淨狀態，並且每個指令都要有回覆（含錯誤），否則 PC 端會逾時。
 - 指令行最長可達約 520 字元（255 bytes 的資料以 hex 表示），韌體的接收緩衝要足夠，或收到字元就立刻處理。
 
@@ -18,8 +21,8 @@ PC 對 Arduino 與 DUT 各用一條序列埠，使用同一套文字協定。
 | `I2C_SLAVE_ARM <addr> [hex]` | `OK` | 以 7-bit 位址進入 slave 模式；`hex` 為 master 讀取時要回的資料 |
 | `I2C_SLAVE_FETCH <timeout_ms>` | `OK <hex>` / `ERR TIMEOUT` | 取得 master 寫進來的資料（取出後清除）；master 寫入 0 byte 時回 `OK -` |
 | `I2C_MASTER_WRITE <addr> <hex>` | `OK` / `ERR NACK` | 以 master 身分寫入；資料為 `-` 時是只送位址的探測（零長度寫入） |
-| `I2C_MASTER_READ <addr> <len>` | `OK <hex>` / `ERR NACK` | 以 master 身分讀取 `len` bytes |
-| `I2C_MASTER_WRITE_READ <addr> <hex> <len>` | `OK <hex>` / `ERR NACK` | 寫入後接 repeated start（中間不送 STOP），再讀 `len` bytes |
+| `I2C_MASTER_READ <addr> <len>` | `OK <hex>` / `ERR NACK` | 以 master 身分讀取 `len` bytes；`len` 範圍 1～255，超出回 `ERR BAD_ARG` |
+| `I2C_MASTER_WRITE_READ <addr> <hex> <len>` | `OK <hex>` / `ERR NACK` | 寫入後接 repeated start（中間不送 STOP），再讀 `len` bytes；`len` 範圍 1～255，超出回 `ERR BAD_ARG` |
 | `RS485_CONFIG <baud> [fmt]` | `OK` | 設定 baud 與格式，`fmt` = 資料位元（5 到 9）、同位（N/E/O）、停止位元（1/2），預設 `8N1` |
 | `RS485_RX_ARM` | `OK` | 開始接收，清空接收緩衝 |
 | `RS485_SEND <hex>` | `OK` | 傳送一個 frame（韌體負責 DE/RE 切換） |

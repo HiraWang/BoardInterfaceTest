@@ -112,7 +112,8 @@ USB：未定義，報告顯示 SKIP。
 - Arduino 開 COM port 會觸發自動 reset，目前預設等待 2000 ms（`--reset-delay`），實際值待韌體開機時間確認。
 - GUI：之後在 `src/gui` 以 Qt 實作，直接重用 `bt_core`（`BT_BUILD_GUI=ON`）。
 - 目前序列埠只實作 Windows（Win32 API），其他平台僅能跑 `selftest` / `--mock`。
-- Windows 上的序列埠、MSVC 編譯尚未驗證，第一次編譯或接上真實 COM port 時若有問題要回報。
+- MSVC 14.29.30133 編譯已驗證（零警告，`selftest` 與 `--inject-fault` 結果正確）；VS Code + `CMakePresets.json` 的建置流程尚未實際跑過，第一次用時若有問題要回報。
+- Windows 序列埠只確認過能列出 COM port、開啟失敗時會正確回報錯誤；尚未接真實的 COM port 收發，第一次接上時若有問題要回報。
 
 ## 六、韌體（尚未開始）
 

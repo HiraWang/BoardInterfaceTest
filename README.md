@@ -64,7 +64,7 @@ boardtest shell --arduino COM5 --dut COM7 --verbose  # 手動一步一步排查
 | `--timeout MS` | 500 | 等待 slave 端資料的時間 |
 | `--verbose` | 關 | 印出每一行送出與收到的指令 |
 
-`send` 的 `--reset-delay` 預設是 0，連 Arduino 時如果它會被 reset，要自己加上。
+`send` 的 `--reset-delay` 預設是 0，連 Arduino 時如果它會被 reset，要自己加上；`send` 的 `--timeout` 是等待回覆的時間，預設 1000 ms。
 
 ### 測試設定參數
 
@@ -134,6 +134,7 @@ boardtest shell --arduino COM5 --dut COM7 --verbose  # 手動一步一步排查
 ## 尚未涵蓋或未驗證
 
 - **尚未涵蓋**：資料 byte 中途 NACK、clock stretching、bus 卡死恢復、RS485 錯誤注入與多節點、USB，以及 DUT 上其他介面。詳見 `docs/OPEN_ITEMS.md`。
-- **尚未驗證**：以上全部只在模擬板上驗證過，Windows 序列埠與 MSVC 編譯也沒驗證過，真實板子還沒接過。
+- **尚未驗證**：以上測項全部只在模擬板上驗證過，真實板子還沒接過。Windows 序列埠只確認過能列出 COM port、開啟失敗時會正確回報錯誤，還沒接過真實的 COM port 收發。
+- **已驗證**：MSVC 14.29.30133 編譯零警告，`selftest` 與 `--inject-fault` 結果正確（透過 vcvars 加 Ninja 建置，VS Code + `CMakePresets.json` 的流程尚未實際跑過）。
 - **尚未存在**：Arduino 與 STM32 的韌體，要照 `docs/PROTOCOL.md` 實作。
 - **注意**：Arduino 的 `Wire` 緩衝區只有 32 bytes，I2C 長度清單預設最大只到 32。
