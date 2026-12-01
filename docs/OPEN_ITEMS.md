@@ -2,16 +2,51 @@
 
 DUT 的規格與數量確認前，PC 端先把「不需要 DUT 規格」的測項全部做完（見最下方）。下列項目都先 pending，程式中已留好位置，確認後再回頭改。
 
-## 一、硬體（尚未確認）
+## 已確認事項
 
-| # | 項目 | 影響 | 程式中對應位置 |
-|---|------|------|----------------|
-| 1 | DUT 板上實際有哪些介面、各有幾組（USB、I2C、RS485，以及有無 UART、SPI、CAN、GPIO、ADC 等） | 決定測試範圍；目前協定只假設每塊板各有 1 組 I2C 與 1 組 RS485，多組時要加通道編號 | `protocol.h`、`DeviceNode`、`TestRunner` |
-| 2 | DUT 的 USB 是 device / host / OTG，以及 USB 類別（CDC、HID、MSC…） | 決定 USB 測試接法（PC 直連 DUT，或 Arduino 需要 USB host 能力） | `DeviceNode::usbSelfTest()`、`TestRunner::runUsb()`（目前回報 SKIP） |
-| 3 | DUT 有無 ST-Link 虛擬 COM 或預留 debug UART，作為 PC 下指令的通道 | 決定 `--dut` 接哪個 COM port、baud 為何 | CLI 的 `--dut` / `--dut-baud` |
-| 4 | RS485 實際協定（單純收發 or Modbus RTU）、DE/RE 控制方式、終端電阻 | 目前只假設「一方送 frame，另一方收 frame」 | `proto::rs485*`、`TestRunner::runRs485()` |
-| 5 | I2C 位址、速率、DUT 的 I2C 規格限制 | 預設值為暫定，可用命令列參數覆寫 | `TestOptions`、`--i2c-*` |
-| 6 | RS485 的 baud、資料格式、最大 frame 長度 | 同上 | `TestOptions`、`--rs485-*` |
+- **測試目的**（2026-12-01 確認）：只確認 DUT 上的介面硬體能正常使用，不驗收原產品的功能或行為。因此 DUT 一律燒錄測試專用 firmware，原 firmware 只當作查詢硬體資訊的參考。
+
+## 一、硬體與韌體資訊（尚未確認）
+
+「原 firmware 可得知」欄：拿到原 firmware 的**原始碼或 CubeMX 專案（`.ioc`）**後，能不能查到這項資訊。
+
+- ✅：可以查到
+- △：只能查到一部分，其餘要看線路圖或實物
+- ✗：查不到，要看線路圖、實物，或接上 ST-Link 讀取
+
+只拿到燒錄檔（`.bin` / `.hex`）的話，下列資訊幾乎都查不到。
+
+### 1. 介面與測試參數
+
+| # | 項目 | 影響 | 程式中對應位置 | 原 firmware 可得知 |
+|---|------|------|----------------|--------------------|
+| 1 | DUT 板上實際有哪些介面、各有幾組（USB、I2C、RS485，以及有無 UART、SPI、CAN、GPIO、ADC 等） | 決定測試範圍；目前協定只假設每塊板各有 1 組 I2C 與 1 組 RS485，多組時要加通道編號 | `protocol.h`、`DeviceNode`、`TestRunner` | △ 只看得到有初始化的周邊；板上實際接出哪些介面要看線路圖 |
+| 2 | DUT 的 USB 是 device / host / OTG，以及 USB 類別（CDC、HID、MSC…） | 決定 USB 測試接法（PC 直連 DUT，或 Arduino 需要 USB host 能力） | `DeviceNode::usbSelfTest()`、`TestRunner::runUsb()`（目前回報 SKIP） | ✅ USB middleware 的設定 |
+| 3 | DUT 有無 ST-Link 虛擬 COM 或預留 debug UART，作為 PC 下指令的通道 | 決定 `--dut` 接哪個 COM port、baud 為何 | CLI 的 `--dut` / `--dut-baud` | △ 可看出 debug 輸出用哪個 UART 與 baud；有沒有 ST-Link 虛擬 COM 要看板子 |
+| 4 | RS485 實際協定（單純收發 or Modbus RTU）、DE/RE 控制方式、終端電阻 | 目前只假設「一方送 frame，另一方收 frame」 | `proto::rs485*`、`TestRunner::runRs485()` | △ 協定與 DE/RE 控制方式可查到；終端電阻要看線路圖 |
+| 5 | I2C 位址、速率、DUT 的 I2C 規格限制 | 預設值為暫定，可用命令列參數覆寫 | `TestOptions`、`--i2c-*` | ✅ 可查到原產品用的位址與速率（不代表硬體上限） |
+| 6 | RS485 的 baud、資料格式、最大 frame 長度 | 同上 | `TestOptions`、`--rs485-*` | ✅ 可查到原產品用的設定（不代表硬體上限） |
+
+### 2. 撰寫 STM32 測試 firmware 所需
+
+| # | 項目 | 影響 | 程式中對應位置 | 原 firmware 可得知 |
+|---|------|------|----------------|--------------------|
+| 7 | STM32 確切型號 | 決定 HAL 套件與 CubeMX 設定 | STM32 測試 firmware | ✅（也可直接看晶片標示，或用 ST-Link 讀取） |
+| 8 | 外部石英震盪器頻率與 clock 設定 | 設錯會讓 UART baud、I2C 速率全部偏掉 | 同上 | ✅ `SystemClock_Config()`、`HSE_VALUE`；實際石英頻率以線路圖或元件標示為準 |
+| 9 | I2C、USART、USB 各用哪一組周邊、接在哪些腳位 | 測試 firmware 的初始化 | 同上 | ✅ `.ioc` 或各 `HAL_xxx_MspInit()` |
+| 10 | RS485 的 DE/RE 接在哪個腳位，有沒有用 USART 的硬體 DE | 收發切換的實作方式（與 #4 相關） | 同上 | ✅ |
+| 11 | 其他腳位接了什麼（繼電器、馬達、電源開關等） | 避免測試 firmware 設錯腳位而驅動到不該動的元件；沒用到的腳位一律設為 analog 或 input | 同上 | △ 可看出腳位設定與命名；實際接到哪個元件要看線路圖 |
+| 12 | 能不能取得原 firmware 的原始碼或 CubeMX 專案（`.ioc`） | 決定本表各項能不能直接查到；拿得到的話可直接沿用它的 clock 與腳位設定 | 同上 | —（查詢其他項目的前提） |
+
+### 3. 燒錄與備份
+
+| # | 項目 | 影響 | 程式中對應位置 | 原 firmware 可得知 |
+|---|------|------|----------------|--------------------|
+| 13 | 燒錄方式：有沒有 SWD 接點（SWDIO、SWCLK、GND、NRST），或要用 BOOT0 進入 STM32 內建 bootloader（UART／USB DFU） | 決定燒錄工具與接線 | 燒錄流程（不影響 PC 端程式） | ✗ 看板子或線路圖 |
+| 14 | 晶片讀取保護（RDP）等級 | Level 0：可以備份原 firmware；Level 1：讀不出來，解除保護時會清空整個 Flash；Level 2：永久鎖住，無法再燒錄 | 同上 | ✗ 用 STM32CubeProgrammer 讀 option bytes |
+| 15 | 有沒有自訂 bootloader | 整片清除 Flash 時會一起被刪掉 | 同上 | ✅ linker script 的 Flash 起始位址不是 `0x08000000`，或另有 bootloader 專案 |
+
+燒錄測試 firmware 前，建議先用 ST-Link 加 STM32CubeProgrammer 備份整個 Flash 與 option bytes，並先在其中一塊 DUT 上進行。
 
 ## 二、測試環境的基準驗證（pending）
 
@@ -82,7 +117,7 @@ USB：未定義，報告顯示 SKIP。
 ## 六、韌體（尚未開始）
 
 - Arduino（UNO / DUE）測試韌體：尚未實作，需依 `docs/PROTOCOL.md` 實作指令處理。這是第二節「基準驗證」的前提，且不需要 DUT 規格，可先進行。
-- STM32（DUT）測試韌體：尚未實作，需等第一節的硬體規格確認。初始化方式盡量沿用 ST 官方 HAL 範例。
+- STM32（DUT）測試韌體：尚未實作，需等第一節的硬體規格確認（特別是 #7～#12）。初始化方式盡量沿用原 firmware 的 CubeMX 設定（若拿得到）或 ST 官方 HAL 範例。
   - PC 端與協定的 I2C 位址一律為 7-bit；STM32 HAL 的位址參數慣例是左移 1 bit（實際以所用 HAL 版本為準，尚未查證）。
 
 ### 實作順序（硬體細節確認後）
