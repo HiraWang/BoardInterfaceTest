@@ -37,17 +37,39 @@
 - **更新 `docs/OPEN_ITEMS.md`**：此檔為待確認事項的唯一正本，不在 Claude Project 或其他地方維護副本；只需修改 repo 內這份。
 
 ## 5. 編譯與驗證流程（無硬體環境）
-1. **雙編譯器零警告檢查**：沙箱無 MSVC，新增或修改程式碼後，**必須同時用 `g++` 與 `clang++` 編譯**，確認無任何 warning。
-2. **Build 目錄位置**：務必建在 scratchpad，**不要放進專案目錄**；兩個編譯器各用獨立目錄（`<scratchpad>/build`、`<scratchpad>/build-clang`）。
-3. **執行雙重測試**（每次修改測項後皆須執行，在專案根目錄下）：
+1. **雙編譯器零警告檢查**：新增或修改程式碼後，**必須同時用 `g++`（Qt MinGW）與 MSVC 14.29.30133 編譯**，確認無任何 warning。本機沒有 clang++；下列工具不在 PATH 上，需用完整路徑：
+   - g++ 11.2：`C:\Qt\Tools\mingw1120_64\bin`
+   - Ninja：`C:\Qt\Tools\Ninja`（CMake 在 `C:\Qt\Tools\CMake_64\bin`，已在 PATH）
+   - MSVC：`C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat`，要加 `-vcvars_ver=14.29` 才會選到 14.29.30133（預設是較新的版本）
+   - MSVC 的 `D9025`（`/W3` 被 `/W4` 覆寫）是 CMake 預設旗標造成的命令列警告，不是程式碼問題，可忽略；`C4xxx` 編譯警告必須為零。
+2. **Build 目錄位置**：務必建在 scratchpad，**不要放進專案目錄**；兩個編譯器各用獨立目錄（`<scratchpad>/build`、`<scratchpad>/build-msvc`）。
+3. **執行雙重測試**（每次修改測項後皆須執行，在專案根目錄下，Git Bash）：
    ```bash
+   # g++
+   export PATH="/c/Qt/Tools/mingw1120_64/bin:/c/Qt/Tools/Ninja:$PATH"
    cmake -S . -B <scratchpad>/build -G Ninja -DCMAKE_CXX_COMPILER=g++
    cmake --build <scratchpad>/build
-   cmake -S . -B <scratchpad>/build-clang -G Ninja -DCMAKE_CXX_COMPILER=clang++
-   cmake --build <scratchpad>/build-clang
-   <scratchpad>/build/boardtest selftest                 # 預期：全 PASS（USB 為 SKIP）
-   <scratchpad>/build/boardtest selftest --inject-fault  # 預期：出現 FAIL，且退出碼為 0
+
+   # MSVC：vcvars 只能在 cmd 裡執行，先在 scratchpad 寫一個 .bat 再呼叫
+   cat > <scratchpad>/msvc-build.bat <<'EOF'
+   @echo off
+   rem Usage: msvc-build.bat <source dir> <build dir>
+   call "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat" -vcvars_ver=14.29 >nul || exit /b 1
+   set PATH=C:\Qt\Tools\Ninja;%PATH%
+   cmake -S "%~1" -B "%~2" -G Ninja -DCMAKE_CXX_COMPILER=cl || exit /b 1
+   cmake --build "%~2"
+   EOF
+   cmd //c "<scratchpad>\msvc-build.bat" . "<scratchpad>\build-msvc"
+
+   <scratchpad>/build/boardtest selftest                      # 預期：全 PASS（USB 為 SKIP）
+   <scratchpad>/build/boardtest selftest --inject-fault       # 預期：出現 FAIL，且退出碼為 0
+   <scratchpad>/build-msvc/boardtest selftest
+   <scratchpad>/build-msvc/boardtest selftest --inject-fault
    ```
+   - 不要用 `cmd //c "\"...vcvars64.bat\" ... && ..."` 這種單行寫法：Git Bash（MSYS）會把引號轉義弄壞，cmd 找不到檔案。
+   - Qt 附帶的 CMake 3.30 不認得 VS 18，無法改用 Visual Studio generator 來省掉 vcvars。
+   - `selftest` 兩個編譯器都要跑。同一個 `--seed` 在 g++ 與 MSVC 產生的隨機資料不同（`std::uniform_int_distribution` 實作不同），比對輸出時只能拿同一個編譯器的結果相比。
+   - 重構這類「功能不變」的修改，要用修改前的版本另外 build 一份，比對 `selftest`、`--inject-fault` 與 `--verbose` 的輸出是否逐位元組相同。
 4. **回報原則**：回報驗證結果時，必須明確註明「僅於模擬板（Mock）驗證，尚未經真實硬體與時序測試」。
 
 ## 6. 硬體與平台備忘
