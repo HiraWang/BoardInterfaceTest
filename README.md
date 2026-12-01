@@ -1,6 +1,6 @@
 # BoardInterfaceTest
 
-PC 端測試程式：透過序列埠分別對 Arduino（測試板）與待測 STM32 板（DUT）下指令，讓兩者互為 master / slave，
+PC 端測試程式：透過序列埠分別對 Arduino DUE（測試板）與待測 STM32 板（DUT）下指令，讓兩者互為 master / slave，
 驗證 I2C、RS485（USB 待定）收發是否正確。C++20，CMake + Ninja + MSVC，環境與 MCUControllerCPP 相同。
 
 ## 結構
@@ -136,5 +136,5 @@ boardtest shell --arduino COM5 --dut COM7 --verbose  # 手動一步一步排查
 - **尚未涵蓋**：資料 byte 中途 NACK、clock stretching、bus 卡死恢復、RS485 錯誤注入與多節點、USB，以及 DUT 上其他介面。詳見 `docs/OPEN_ITEMS.md`。
 - **尚未驗證**：以上測項全部只在模擬板上驗證過，真實板子還沒接過。Windows 序列埠只確認過能列出 COM port、開啟失敗時會正確回報錯誤，還沒接過真實的 COM port 收發。
 - **已驗證**：MSVC 14.29.30133 編譯零警告，`selftest` 與 `--inject-fault` 結果正確（透過 vcvars 加 Ninja 建置，VS Code + `CMakePresets.json` 的流程尚未實際跑過）。
-- **尚未存在**：Arduino 與 STM32 的韌體，要照 `docs/PROTOCOL.md` 實作。
+- **尚未存在**：Arduino DUE 與 STM32 的韌體，要照 `docs/PROTOCOL.md` 實作（UNO 暫不考慮）。
 - **注意**：Arduino 的 `Wire` 緩衝區只有 32 bytes，I2C 長度清單預設最大只到 32。

@@ -2,7 +2,7 @@
 
 ## 1. 專案概覽與溝通規範
 - **語言**：與使用者溝通、撰寫文件（`README.md`、`docs/`）一律使用**繁體中文**；程式碼與註解一律使用**英文**。
-- **目標**：PC 端 C++20 測試程式，透過序列埠控制兩塊 Arduino（UNO / DUE）互為 master/slave，驗證 STM32 待測板（DUT）的 I2C、RS485、USB 介面。
+- **目標**：PC 端 C++20 測試程式，透過序列埠控制 Arduino DUE 與 STM32 待測板（DUT）互為 master/slave，驗證 DUT 的 I2C、RS485、USB 介面。Arduino 以 DUE 為優先，UNO 暫不考慮。
 - **現況**：PC 端架構與測項已完成（僅通過 Mock 驗證）；Arduino/STM32 韌體、Windows 序列埠實機測試皆尚未完成。待確認事項見 `docs/OPEN_ITEMS.md`。
 
 ## 2. 嚴格禁區（Guardrails）
@@ -80,4 +80,4 @@
 ## 6. 硬體與平台備忘
 - `SerialPort` 僅實作 Win32 API，非 Windows 平台呼叫 `Open()` 會回傳 `NotSupported`（僅能執行 `selftest` 與 `--mock`）。
 - Arduino `Wire` 緩衝區上限 32 bytes（I2C 預設最大長度 32）；開序列埠會觸發自動 reset（`--reset-delay` 預設 2000 ms）。
-- 基準驗證（DUE 與 UNO 互測）尚未執行；UNO 為 5V 邏輯，與 3.3V 裝置互接需加 level shifter。
+- 基準驗證（兩塊 DUE 互測；無法準備第二塊 DUE 時跳過，直接以 DUE 測 DUT；不採用單塊 DUE 自己對接）尚未執行。DUE 與 STM32 同為 3.3V，可直接互接。

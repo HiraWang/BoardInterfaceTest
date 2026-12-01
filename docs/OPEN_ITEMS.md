@@ -5,6 +5,8 @@ DUT 的規格與數量確認前，PC 端先把「不需要 DUT 規格」的測�
 ## 已確認事項
 
 - **測試目的**（2026-12-01 確認）：只確認 DUT 上的介面硬體能正常使用，不驗收原產品的功能或行為。因此 DUT 一律燒錄測試專用 firmware，原 firmware 只當作查詢硬體資訊的參考。
+- **Arduino 板型**（2026-12-01 確認）：以 Arduino DUE 為優先，UNO 暫不考慮。DUE 與 STM32 同為 3.3V，可直接互接，不需要 level shifter。
+- **基準驗證方式**（2026-12-01 確認）：優先用兩塊 DUE 互測；無法準備第二塊 DUE 時，跳過基準驗證，直接以 DUE 測 DUT。不考慮用單塊 DUE 自己對接（見第二節）。
 
 ## 一、硬體與韌體資訊（尚未確認）
 
@@ -24,8 +26,8 @@ DUT 的規格與數量確認前，PC 端先把「不需要 DUT 規格」的測�
 | 2 | DUT 的 USB 是 device / host / OTG，以及 USB 類別（CDC、HID、MSC…） | 決定 USB 測試接法（PC 直連 DUT，或 Arduino 需要 USB host 能力） | `DeviceNode::UsbSelfTest()`、`TestRunner::RunUsb()`（目前回報 SKIP） | ✅ USB middleware 的設定 |
 | 3 | DUT 有無 ST-Link 虛擬 COM 或預留 debug UART，作為 PC 下指令的通道 | 決定 `--dut` 接哪個 COM port、baud 為何 | CLI 的 `--dut` / `--dut-baud` | △ 可看出 debug 輸出用哪個 UART 與 baud；有沒有 ST-Link 虛擬 COM 要看板子 |
 | 4 | RS485 實際協定（單純收發 or Modbus RTU）、DE/RE 控制方式、終端電阻 | 目前只假設「一方送 frame，另一方收 frame」 | `proto::Rs485*`、`TestRunner::RunRs485()` | △ 協定與 DE/RE 控制方式可查到；終端電阻要看線路圖 |
-| 5 | I2C 位址、速率、DUT 的 I2C 規格限制 | 預設值為暫定，可用命令列參數覆寫 | `TestOptions`、`--i2c-*` | ✅ 可查到原產品用的位址與速率（不代表硬體上限） |
-| 6 | RS485 的 baud、資料格式、最大 frame 長度 | 同上 | `TestOptions`、`--rs485-*` | ✅ 可查到原產品用的設定（不代表硬體上限） |
+| 5 | I2C 位址、速率、DUT 的 I2C 規格限制；DUT 的 I2C bus 上是否另有其他晶片（EEPROM、感測器等）及其位址 | 預設值為暫定，可用命令列參數覆寫。`--i2c-addr-absent`（預設 0x6B）與 `--i2c-sweep-addrs` 不可與 bus 上的其他晶片撞號，否則 `nack`、`probe` 會誤判，`addr-sweep` 會寫到真實晶片 | `TestOptions`、`--i2c-*` | ✅ 可查到原產品用的位址與速率（不代表硬體上限）；△ 板上其他 I2C 晶片的位址可從原 firmware 查到一部分，實際接了哪些要看線路圖 |
+| 6 | RS485 的 baud、資料格式、最大 frame 長度 | 同上。低 baud 傳長 frame 時，傳送時間加上 idle 判定可能超過 `--timeout`（預設 500 ms；例如 9600 baud、8N1 傳 255 bytes 約需 266 ms），需依實測調整 | `TestOptions`、`--rs485-*`、`--timeout` | ✅ 可查到原產品用的設定（不代表硬體上限） |
 
 ### 2. 撰寫 STM32 測試 firmware 所需
 
@@ -52,9 +54,11 @@ DUT 的規格與數量確認前，PC 端先把「不需要 DUT 規格」的測�
 
 目的：先證明「測試環境本身沒問題」，之後 DUT 出現的失敗才能偏向歸因給 DUT。
 
-- 用手邊兩塊 Arduino（DUE、UNO）互測：`boardtest run --arduino <DUE 的 COM> --dut <UNO 的 COM>`。通過就表示 PC 程式、協定、接線、上拉電阻都正常。
-  - I2C：UNO 是 5V、DUE 是 3.3V，中間要加雙向 I2C level shifter。
-  - RS485：UNO 只有一條硬體 UART，只能用 `SoftwareSerial`，基準測試大概只能做低 baud。
+- 優先用兩塊 DUE 互測，兩塊燒同一份 Arduino 測試韌體：`boardtest run --arduino <DUE1 的 COM> --dut <DUE2 的 COM>`。通過就表示 PC 程式、協定、接線、上拉電阻都正常；之後把其中一塊換成 DUT，就是正式測試的接法。
+  - **待確認**：能否再準備一塊 DUE。無法準備時就跳過基準驗證，直接以 DUE 測 DUT；代價是失敗時較難判斷是測試環境還是 DUT 的問題。
+  - 兩塊 DUE 都是 3.3V，可直接互接；RS485 使用硬體 UART，`format` 測項（8E1、8O1、8N2）可完整執行。
+  - DUE 的 SDA/SCL（pin 20/21）板上已有上拉電阻（SDA1/SCL1 沒有），兩塊互接等於上拉並聯；接 DUT 時若 DUT 端也有上拉，情況相同。實際接線時要確認合併後的阻值不會過低（依 DUE 官方資料，尚未在實物上確認）。
+  - 不採用：單塊 DUE 用兩組 I2C（Wire／Wire1）與 UART 自己對接。PC 端架構是兩塊板子各一個 COM，為此改架構不划算。
 - 若有第二塊 DUT，用同一套測試做對照。
 - 失敗時的歸因：
   - 兩個方向都失敗：共用問題（接線、共地、上拉、準位、終端電阻）。
@@ -110,6 +114,8 @@ USB：未定義，報告顯示 SKIP。
 ## 五、PC 端其他待辦
 
 - Arduino 開 COM port 會觸發自動 reset，目前預設等待 2000 ms（`--reset-delay`），實際值待韌體開機時間確認。
+- DUE 的控制埠接哪一個尚未決定：**Programming port** 開埠時會 reset，需要 `--reset-delay`；**Native USB port** 一般開埠不會 reset（可用 `--reset-delay 0`），但韌體要改用 `SerialUSB`。
+- DUT 的控制埠若使用 ST-Link 虛擬 COM，開埠時 DTR 是否會影響 DUT 尚未確認；有影響時改用 `--no-dtr`。
 - GUI：之後在 `src/gui` 以 Qt 實作，直接重用 `bt_core`（`BT_BUILD_GUI=ON`）。
 - 目前序列埠只實作 Windows（Win32 API），其他平台僅能跑 `selftest` / `--mock`。
 - MSVC 14.29.30133 編譯已驗證（零警告，`selftest` 與 `--inject-fault` 結果正確）；VS Code + `CMakePresets.json` 的建置流程尚未實際跑過，第一次用時若有問題要回報。
@@ -117,7 +123,10 @@ USB：未定義，報告顯示 SKIP。
 
 ## 六、韌體（尚未開始）
 
-- Arduino（UNO / DUE）測試韌體：尚未實作，需依 `docs/PROTOCOL.md` 實作指令處理。這是第二節「基準驗證」的前提，且不需要 DUT 規格，可先進行。
+- Arduino DUE 測試韌體（UNO 暫不考慮）：尚未實作，需依 `docs/PROTOCOL.md` 實作指令處理。這是第二節「基準驗證」的前提，且不需要 DUT 規格，可先進行。
+  - 控制埠 baud 要與 PC 端 `--arduino-baud`（預設 115200）一致。
+  - `Wire` 緩衝區上限 32 bytes，I2C 長度不可超過（`--i2c-lengths`、`--max-len` 預設已是 32）。
+  - RS485 最長 frame 預設 255 bytes，但 DUE（SAM core）序列接收緩衝預設約 128 bytes（尚未查證），韌體要即時從緩衝讀出，否則長 frame 會掉資料。
 - STM32（DUT）測試韌體：尚未實作，需等第一節的硬體規格確認（特別是 #7～#12）。初始化方式盡量沿用原 firmware 的 CubeMX 設定（若拿得到）或 ST 官方 HAL 範例。
   - PC 端與協定的 I2C 位址一律為 7-bit；STM32 HAL 的位址參數慣例是左移 1 bit（實際以所用 HAL 版本為準，尚未查證）。
 
