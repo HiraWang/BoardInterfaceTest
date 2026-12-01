@@ -53,119 +53,166 @@ void MockDevice::busRs485Receive(const Bytes& data, uint32_t baud, const std::st
 
 // ---- command side ---------------------------------------------------------
 
-static std::string ok(const std::string& payload = {}) { return payload.empty() ? "OK" : "OK " + payload; }
+namespace {
 
-static bool validFormat(const std::string& f) {
+std::string ok(const std::string& payload = {}) { return payload.empty() ? "OK" : "OK " + payload; }
+std::string err(const char* code) { return std::string("ERR ") + code; }
+
+bool validFormat(const std::string& f) {
     return f.size() == 3 && f[0] >= '5' && f[0] <= '9' && (f[1] == 'N' || f[1] == 'E' || f[1] == 'O') &&
            (f[2] == '1' || f[2] == '2');
 }
 
+// Fault injection: flip the lowest bit of the first byte.
+void corruptIf(bool enabled, Bytes& data) {
+    if (enabled && !data.empty()) data[0] ^= 0x01;
+}
+
+// The words of one command line. Every accessor returns false when word i is missing or invalid.
+class Words {
+public:
+    explicit Words(const std::string& line) {
+        std::istringstream in(line);
+        for (std::string w; in >> w;) words_.push_back(w);
+    }
+
+    bool empty() const { return words_.empty(); }
+    const std::string& command() const { return words_[0]; }
+    bool has(size_t i) const { return i < words_.size(); }
+    std::string text(size_t i, const std::string& fallback) const { return has(i) ? words_[i] : fallback; }
+
+    bool number(size_t i, uint32_t& out) const { return has(i) && parseUint(words_[i], out); }
+    bool bytes(size_t i, Bytes& out) const { return has(i) && fromHex(words_[i], out); }
+
+    bool addr7(size_t i, uint8_t& out) const {
+        uint32_t v;
+        if (!number(i, v) || v > 0x7F) return false;
+        out = static_cast<uint8_t>(v);
+        return true;
+    }
+
+    // Read length of an I2C transfer: 1 .. 255 bytes.
+    bool readLen(size_t i, size_t& out) const {
+        uint32_t v;
+        if (!number(i, v) || v == 0 || v > 255) return false;
+        out = v;
+        return true;
+    }
+
+private:
+    std::vector<std::string> words_;
+};
+
+}  // namespace
+
 std::string MockDevice::handle(const std::string& line) {
-    std::istringstream in(line);
-    std::vector<std::string> t;
-    for (std::string w; in >> w;) t.push_back(w);
-    if (t.empty()) return "ERR BAD_CMD";
-    const std::string& cmd = t[0];
+    using namespace proto::cmd;
+    using namespace proto::errcode;
 
-    auto num = [&](size_t i, uint32_t& v) { return i < t.size() && parseUint(t[i], v); };
+    const Words w(line);
+    if (w.empty()) return err(kBadCmd);
+    const std::string& command = w.command();
 
-    if (cmd == "PING") return ok(id_);
+    if (command == kPing) return ok(id_);
 
-    if (cmd == "RESET") {
+    if (command == kReset) {
         resetState();
         return ok();
     }
 
-    if (cmd == "I2C_SPEED") {
-        uint32_t v;
-        return num(1, v) && v > 0 ? ok() : "ERR BAD_ARG";
+    // ---- I2C
+    if (command == kI2cSpeed) {
+        uint32_t hz;
+        return w.number(1, hz) && hz > 0 ? ok() : err(kBadArg);
     }
 
-    if (cmd == "I2C_SLAVE_ARM") {
-        uint32_t a;
-        if (!num(1, a) || a > 0x7F) return "ERR BAD_ARG";
+    if (command == kI2cSlaveArm) {
+        uint8_t addr;
         Bytes reply;
-        if (t.size() > 2 && !fromHex(t[2], reply)) return "ERR BAD_ARG";
+        if (!w.addr7(1, addr)) return err(kBadArg);
+        if (w.has(2) && !w.bytes(2, reply)) return err(kBadArg);
         i2cArmed_ = true;
-        i2cAddr_ = static_cast<uint8_t>(a);
+        i2cAddr_ = addr;
         i2cReadReply_ = reply;
         i2cHasRx_ = false;
         return ok();
     }
 
-    if (cmd == "I2C_SLAVE_FETCH") {
-        if (!i2cHasRx_) return "ERR TIMEOUT";  // the mock does not really wait
+    if (command == kI2cSlaveFetch) {
+        if (!i2cHasRx_) return err(kTimeout);  // the mock does not really wait
         i2cHasRx_ = false;
         return ok(toHex(i2cRx_));
     }
 
-    if (cmd == "I2C_MASTER_WRITE") {
-        uint32_t a;
+    if (command == kI2cMasterWrite) {
+        uint8_t addr;
         Bytes data;
-        if (!num(1, a) || a > 0x7F || t.size() < 3 || !fromHex(t[2], data)) return "ERR BAD_ARG";
-        if (!peer_) return "ERR NO_PEER";
-        if (corruptI2c_ && !data.empty()) data[0] ^= 0x01;
-        return peer_->busI2cWrite(static_cast<uint8_t>(a), data) ? ok() : "ERR NACK";
+        if (!w.addr7(1, addr) || !w.bytes(2, data)) return err(kBadArg);
+        if (!peer_) return err(kNoPeer);
+        corruptIf(corruptI2c_, data);
+        return peer_->busI2cWrite(addr, data) ? ok() : err(kNack);
     }
 
-    if (cmd == "I2C_MASTER_READ") {
-        uint32_t a, len;
-        if (!num(1, a) || a > 0x7F || !num(2, len) || len == 0 || len > 255) return "ERR BAD_ARG";
-        if (!peer_) return "ERR NO_PEER";
-        Bytes out;
-        return peer_->busI2cRead(static_cast<uint8_t>(a), len, out) ? ok(toHex(out)) : "ERR NACK";
+    if (command == kI2cMasterRead) {
+        uint8_t addr;
+        size_t len;
+        if (!w.addr7(1, addr) || !w.readLen(2, len)) return err(kBadArg);
+        if (!peer_) return err(kNoPeer);
+        Bytes got;
+        return peer_->busI2cRead(addr, len, got) ? ok(toHex(got)) : err(kNack);
     }
 
-    if (cmd == "I2C_MASTER_WRITE_READ") {
-        uint32_t a, len;
+    if (command == kI2cMasterWriteRead) {
+        uint8_t addr;
         Bytes data;
-        if (!num(1, a) || a > 0x7F || t.size() < 4 || !fromHex(t[2], data) || !num(3, len) || len == 0 || len > 255)
-            return "ERR BAD_ARG";
-        if (!peer_) return "ERR NO_PEER";
-        if (corruptI2c_ && !data.empty()) data[0] ^= 0x01;
-        if (!peer_->busI2cWrite(static_cast<uint8_t>(a), data)) return "ERR NACK";
-        Bytes out;
-        return peer_->busI2cRead(static_cast<uint8_t>(a), len, out) ? ok(toHex(out)) : "ERR NACK";
+        size_t len;
+        if (!w.addr7(1, addr) || !w.bytes(2, data) || !w.readLen(3, len)) return err(kBadArg);
+        if (!peer_) return err(kNoPeer);
+        corruptIf(corruptI2c_, data);
+        if (!peer_->busI2cWrite(addr, data)) return err(kNack);
+        Bytes got;
+        return peer_->busI2cRead(addr, len, got) ? ok(toHex(got)) : err(kNack);
     }
 
-    if (cmd == "RS485_CONFIG") {
-        uint32_t v;
-        const std::string fmt = t.size() > 2 ? t[2] : proto::kRs485DefaultFormat;
-        if (!num(1, v) || v == 0 || !validFormat(fmt)) return "ERR BAD_ARG";
-        rs485Baud_ = v;
-        rs485Format_ = fmt;
+    // ---- RS485
+    if (command == kRs485Config) {
+        uint32_t baud;
+        const std::string format = w.text(2, proto::kRs485DefaultFormat);
+        if (!w.number(1, baud) || baud == 0 || !validFormat(format)) return err(kBadArg);
+        rs485Baud_ = baud;
+        rs485Format_ = format;
         return ok();
     }
 
-    if (cmd == "RS485_ECHO") {
-        uint32_t v;
-        if (!num(1, v) || v > 1) return "ERR BAD_ARG";
-        rs485Echo_ = v == 1;
+    if (command == kRs485Echo) {
+        uint32_t on;
+        if (!w.number(1, on) || on > 1) return err(kBadArg);
+        rs485Echo_ = on == 1;
         return ok();
     }
 
-    if (cmd == "RS485_RX_ARM") {
+    if (command == kRs485RxArm) {
         rs485Armed_ = true;
         rs485HasRx_ = false;
         return ok();
     }
 
-    if (cmd == "RS485_SEND") {
+    if (command == kRs485Send) {
         Bytes data;
-        if (t.size() < 2 || !fromHex(t[1], data)) return "ERR BAD_ARG";
-        if (!peer_) return "ERR NO_PEER";
-        if (corruptRs485_ && !data.empty()) data[0] ^= 0x01;
+        if (!w.bytes(1, data)) return err(kBadArg);
+        if (!peer_) return err(kNoPeer);
+        corruptIf(corruptRs485_, data);
         peer_->busRs485Receive(data, rs485Baud_, rs485Format_);
         return ok();
     }
 
-    if (cmd == "RS485_RX_FETCH") {
-        if (!rs485HasRx_) return "ERR TIMEOUT";
+    if (command == kRs485RxFetch) {
+        if (!rs485HasRx_) return err(kTimeout);
         rs485HasRx_ = false;
         return ok(toHex(rs485Rx_));
     }
 
-    return "ERR BAD_CMD";
+    return err(kBadCmd);
 }
 
 // ---- transport ------------------------------------------------------------

@@ -2,6 +2,8 @@
 
 #include <chrono>
 
+#include "core/protocol.h"
+
 namespace bt {
 
 using Clock = std::chrono::steady_clock;
@@ -52,8 +54,8 @@ Result<std::string> LineChannel::transact(const std::string& cmd, int timeoutMs)
     if (text == "ERR" || text.starts_with("ERR ")) {
         std::string rest = text.size() > 4 ? text.substr(4) : "";
         std::string code = rest.substr(0, rest.find(' '));
-        if (code == "NACK") return R::fail(Err::Nack, rest);
-        if (code == "TIMEOUT") return R::fail(Err::Timeout, rest);
+        if (code == proto::errcode::kNack) return R::fail(Err::Nack, rest);
+        if (code == proto::errcode::kTimeout) return R::fail(Err::Timeout, rest);
         return R::fail(Err::Device, rest);
     }
     return R::fail(Err::Protocol, "unexpected reply: " + text);

@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <initializer_list>
 #include <string>
 
 #include "core/hex.h"
@@ -16,6 +17,34 @@
 namespace bt {
 namespace proto {
 
+// --- spelling -------------------------------------------------------------
+// Shared by the request builders below, the reply parser (LineChannel) and the simulated board (MockDevice).
+namespace cmd {
+inline constexpr const char* kPing = "PING";
+inline constexpr const char* kReset = "RESET";
+inline constexpr const char* kI2cSpeed = "I2C_SPEED";
+inline constexpr const char* kI2cSlaveArm = "I2C_SLAVE_ARM";
+inline constexpr const char* kI2cSlaveFetch = "I2C_SLAVE_FETCH";
+inline constexpr const char* kI2cMasterWrite = "I2C_MASTER_WRITE";
+inline constexpr const char* kI2cMasterRead = "I2C_MASTER_READ";
+inline constexpr const char* kI2cMasterWriteRead = "I2C_MASTER_WRITE_READ";
+inline constexpr const char* kRs485Config = "RS485_CONFIG";
+inline constexpr const char* kRs485Echo = "RS485_ECHO";
+inline constexpr const char* kRs485RxArm = "RS485_RX_ARM";
+inline constexpr const char* kRs485Send = "RS485_SEND";
+inline constexpr const char* kRs485RxFetch = "RS485_RX_FETCH";
+}  // namespace cmd
+
+// Codes after "ERR". The PC only tells NACK and TIMEOUT apart; any other code is a device error.
+namespace errcode {
+inline constexpr const char* kNack = "NACK";
+inline constexpr const char* kTimeout = "TIMEOUT";
+inline constexpr const char* kBadCmd = "BAD_CMD";
+inline constexpr const char* kBadArg = "BAD_ARG";
+inline constexpr const char* kNoPeer = "NO_PEER";  // MockDevice only: no board on the other end of the bus
+}  // namespace errcode
+
+// --- argument formatting ----------------------------------------------------
 inline std::string num(uint32_t v) { return std::to_string(v); }
 
 inline std::string addr(uint8_t a) {
@@ -24,27 +53,40 @@ inline std::string addr(uint8_t a) {
     return buf;
 }
 
+// The words of one command line joined with single spaces.
+inline std::string line(std::initializer_list<std::string> words) {
+    std::string text;
+    for (const std::string& word : words) {
+        if (!text.empty()) text += ' ';
+        text += word;
+    }
+    return text;
+}
+
 // --- common ---------------------------------------------------------------
-inline std::string ping() { return "PING"; }    // -> OK <firmware id>
-inline std::string reset() { return "RESET"; }  // clear armed slaves / buffers, keep nothing
+inline std::string ping() { return cmd::kPing; }    // -> OK <firmware id>
+inline std::string reset() { return cmd::kReset; }  // clear armed slaves / buffers, keep nothing
 
 // --- I2C ------------------------------------------------------------------
-inline std::string i2cSpeed(uint32_t hz) { return "I2C_SPEED " + num(hz); }
+inline std::string i2cSpeed(uint32_t hz) { return line({cmd::kI2cSpeed, num(hz)}); }
 // Listen on addr (7-bit). Optional bytes are what the slave answers when the master reads.
 inline std::string i2cSlaveArm(uint8_t a, const Bytes& readReply) {
-    return "I2C_SLAVE_ARM " + addr(a) + (readReply.empty() ? "" : " " + toHex(readReply));
+    if (readReply.empty()) return line({cmd::kI2cSlaveArm, addr(a)});
+    return line({cmd::kI2cSlaveArm, addr(a), toHex(readReply)});
 }
 // Returns the bytes the master wrote to us; ERR TIMEOUT if nothing arrived.
-inline std::string i2cSlaveFetch(int timeoutMs) { return "I2C_SLAVE_FETCH " + num(static_cast<uint32_t>(timeoutMs)); }
+inline std::string i2cSlaveFetch(int timeoutMs) {
+    return line({cmd::kI2cSlaveFetch, num(static_cast<uint32_t>(timeoutMs))});
+}
 inline std::string i2cMasterWrite(uint8_t a, const Bytes& data) {
-    return "I2C_MASTER_WRITE " + addr(a) + " " + toHex(data);
+    return line({cmd::kI2cMasterWrite, addr(a), toHex(data)});
 }
 inline std::string i2cMasterRead(uint8_t a, size_t len) {
-    return "I2C_MASTER_READ " + addr(a) + " " + num(static_cast<uint32_t>(len));
+    return line({cmd::kI2cMasterRead, addr(a), num(static_cast<uint32_t>(len))});
 }
 // Write, then repeated START (no STOP in between), then read len bytes.
 inline std::string i2cMasterWriteRead(uint8_t a, const Bytes& data, size_t len) {
-    return "I2C_MASTER_WRITE_READ " + addr(a) + " " + toHex(data) + " " + num(static_cast<uint32_t>(len));
+    return line({cmd::kI2cMasterWriteRead, addr(a), toHex(data), num(static_cast<uint32_t>(len))});
 }
 
 // --- RS485 ----------------------------------------------------------------
@@ -54,13 +96,15 @@ inline constexpr const char* kRs485DefaultFormat = "8N1";
 
 // format = <data bits 5-9><parity N|E|O><stop bits 1|2>, e.g. "8N1"
 inline std::string rs485Config(uint32_t baud, const std::string& format = kRs485DefaultFormat) {
-    return "RS485_CONFIG " + num(baud) + " " + format;
+    return line({cmd::kRs485Config, num(baud), format});
 }
 // While on, the board retransmits every received frame bit-inverted at once (tests turnaround time).
-inline std::string rs485Echo(bool on) { return std::string("RS485_ECHO ") + (on ? "1" : "0"); }
-inline std::string rs485RxArm() { return "RS485_RX_ARM"; }
-inline std::string rs485Send(const Bytes& data) { return "RS485_SEND " + toHex(data); }
-inline std::string rs485RxFetch(int timeoutMs) { return "RS485_RX_FETCH " + num(static_cast<uint32_t>(timeoutMs)); }
+inline std::string rs485Echo(bool on) { return line({cmd::kRs485Echo, on ? "1" : "0"}); }
+inline std::string rs485RxArm() { return cmd::kRs485RxArm; }
+inline std::string rs485Send(const Bytes& data) { return line({cmd::kRs485Send, toHex(data)}); }
+inline std::string rs485RxFetch(int timeoutMs) {
+    return line({cmd::kRs485RxFetch, num(static_cast<uint32_t>(timeoutMs))});
+}
 
 // --- USB: not defined yet (waiting for the DUT USB role, see docs/OPEN_ITEMS.md) ---
 
