@@ -117,57 +117,48 @@ TestResult TestRunner::runCase(const CaseId& id, DeviceNode& a, DeviceNode& b, i
 // ---------------------------------------------------------------------------
 
 Status TestRunner::i2cWriteCheck(DeviceNode& m, DeviceNode& s, uint8_t addr, const Bytes& payload) {
-    Status st = s.i2cSlaveArm(addr);
-    if (!st.ok()) return st;
-    st = m.i2cMasterWrite(addr, payload);
-    if (!st.ok()) return st;
+    BT_RETURN_IF_ERROR(s.i2cSlaveArm(addr));
+    BT_RETURN_IF_ERROR(m.i2cMasterWrite(addr, payload));
     auto got = s.i2cSlaveFetch(opt_.timeoutMs);
     if (!got.ok()) return got.status;
     return expectEqual("slave received", payload, got.value);
 }
 
 Status TestRunner::i2cReadCheck(DeviceNode& m, DeviceNode& s, uint8_t addr, const Bytes& reply) {
-    Status st = s.i2cSlaveArm(addr, reply);
-    if (!st.ok()) return st;
+    BT_RETURN_IF_ERROR(s.i2cSlaveArm(addr, reply));
     auto got = m.i2cMasterRead(addr, reply.size());
     if (!got.ok()) return got.status;
     return expectEqual("master read", reply, got.value);
 }
 
-Status TestRunner::i2cWriteReadCheck(DeviceNode& m, DeviceNode& s, uint8_t addr, const Bytes& written, const Bytes& reply) {
-    Status st = s.i2cSlaveArm(addr, reply);
-    if (!st.ok()) return st;
+Status TestRunner::i2cWriteReadCheck(DeviceNode& m, DeviceNode& s, uint8_t addr, const Bytes& written,
+                                     const Bytes& reply) {
+    BT_RETURN_IF_ERROR(s.i2cSlaveArm(addr, reply));
     auto got = m.i2cMasterWriteRead(addr, written, reply.size());
     if (!got.ok()) return got.status;
-    st = expectEqual("master read after repeated start", reply, got.value);
-    if (!st.ok()) return st;
+    BT_RETURN_IF_ERROR(expectEqual("master read after repeated start", reply, got.value));
     auto seen = s.i2cSlaveFetch(opt_.timeoutMs);
     if (!seen.ok()) return seen.status;
     return expectEqual("slave received", written, seen.value);
 }
 
 Status TestRunner::rs485Check(DeviceNode& tx, DeviceNode& rx, const Bytes& payload) {
-    Status st = rx.rs485RxArm();
-    if (!st.ok()) return st;
-    st = tx.rs485Send(payload);
-    if (!st.ok()) return st;
+    BT_RETURN_IF_ERROR(rx.rs485RxArm());
+    BT_RETURN_IF_ERROR(tx.rs485Send(payload));
     auto got = rx.rs485RxFetch(opt_.timeoutMs);
     if (!got.ok()) return got.status;
     return expectEqual("receiver got", payload, got.value);
 }
 
 Status TestRunner::rs485EchoCheck(DeviceNode& tx, DeviceNode& echoer, const Bytes& payload) {
-    Status st = echoer.rs485Echo(true);
-    if (!st.ok()) return st;
-    st = tx.rs485RxArm();  // armed before sending: the answer comes back immediately
-    if (!st.ok()) return st;
-    st = tx.rs485Send(payload);
-    if (!st.ok()) return st;
+    BT_RETURN_IF_ERROR(echoer.rs485Echo(true));
+    BT_RETURN_IF_ERROR(tx.rs485RxArm());  // armed before sending: the answer comes back immediately
+    BT_RETURN_IF_ERROR(tx.rs485Send(payload));
     auto got = tx.rs485RxFetch(opt_.timeoutMs);
     if (!got.ok()) return got.status;
     Bytes want(payload);
     for (auto& b : want) b = static_cast<uint8_t>(~b);
-    st = expectEqual("echoed (inverted) frame", want, got.value);
+    Status st = expectEqual("echoed (inverted) frame", want, got.value);
     echoer.rs485Echo(false);
     return st;
 }
@@ -266,7 +257,8 @@ void TestRunner::runI2c(std::vector<TestResult>& out) {
                     if (!present.ok()) return annotate(present, "zero-length write to present address");
                     Status absent = m.i2cMasterWrite(opt_.absentI2cAddr, Bytes{});
                     if (absent.code != Err::Nack) {
-                        return Status::fail(Err::Mismatch, "zero-length write to absent address expected NACK, got " + absent.describe());
+                        return Status::fail(Err::Mismatch, "zero-length write to absent address expected NACK, got " +
+                                                               absent.describe());
                     }
                     return Status::success();
                 });
@@ -330,7 +322,7 @@ void TestRunner::runRs485(std::vector<TestResult>& out) {
 
         for (uint32_t baud : opt_.rs485Bauds) {
             add("send", "@" + std::to_string(baud), opt_.iterations, [&](int) {
-                Status st = setup(baud, "8N1");
+                Status st = setup(baud, proto::kRs485DefaultFormat);
                 if (!st.ok()) return st;
                 return rs485Check(tx, rx, randomPayload());
             });
@@ -340,7 +332,7 @@ void TestRunner::runRs485(std::vector<TestResult>& out) {
 
         if (!opt_.rs485Lengths.empty()) {
             add("length", tag, static_cast<int>(opt_.rs485Lengths.size()), [&](int i) {
-                Status st = setup(opt_.rs485Baud, "8N1");
+                Status st = setup(opt_.rs485Baud, proto::kRs485DefaultFormat);
                 if (!st.ok()) return st;
                 const size_t len = opt_.rs485Lengths[static_cast<size_t>(i)];
                 return annotate(rs485Check(tx, rx, randomBytes(len)), "length " + std::to_string(len));
@@ -348,7 +340,7 @@ void TestRunner::runRs485(std::vector<TestResult>& out) {
         }
 
         add("pattern", tag, static_cast<int>(pats.size()), [&](int i) {
-            Status st = setup(opt_.rs485Baud, "8N1");
+            Status st = setup(opt_.rs485Baud, proto::kRs485DefaultFormat);
             if (!st.ok()) return st;
             const auto& p = pats[static_cast<size_t>(i)];
             return annotate(rs485Check(tx, rx, p.second), p.first);
@@ -365,7 +357,7 @@ void TestRunner::runRs485(std::vector<TestResult>& out) {
 
         // Request / response: the far end answers by itself as soon as the frame arrives (turnaround).
         add("echo", tag, opt_.iterations, [&](int) {
-            Status st = setup(opt_.rs485Baud, "8N1");
+            Status st = setup(opt_.rs485Baud, proto::kRs485DefaultFormat);
             if (!st.ok()) return st;
             return rs485EchoCheck(tx, rx, randomPayload());
         });
@@ -384,7 +376,8 @@ void TestRunner::runRs485(std::vector<TestResult>& out) {
             auto got = rx.rs485RxFetch(opt_.timeoutMs);
             if (!got.ok()) return got.status.code == Err::Timeout ? Status::success() : got.status;
             if (got.value == payload) {
-                return Status::fail(Err::Mismatch, "frame arrived intact although the baud rates differ (negative control)");
+                return Status::fail(Err::Mismatch,
+                                    "frame arrived intact although the baud rates differ (negative control)");
             }
             return Status::success();
         });

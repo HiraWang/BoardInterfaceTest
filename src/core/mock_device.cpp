@@ -11,8 +11,8 @@ void MockDevice::resetState() {
     i2cReadReply_.clear();
     i2cHasRx_ = false;
     i2cRx_.clear();
-    rs485Baud_ = 115200;
-    rs485Format_ = "8N1";
+    rs485Baud_ = proto::kRs485DefaultBaud;
+    rs485Format_ = proto::kRs485DefaultFormat;
     rs485Armed_ = false;
     rs485Echo_ = false;
     rs485HasRx_ = false;
@@ -58,7 +58,8 @@ void MockDevice::busRs485Receive(const Bytes& data, uint32_t baud, const std::st
 static std::string ok(const std::string& payload = {}) { return payload.empty() ? "OK" : "OK " + payload; }
 
 static bool validFormat(const std::string& f) {
-    return f.size() == 3 && f[0] >= '5' && f[0] <= '9' && (f[1] == 'N' || f[1] == 'E' || f[1] == 'O') && (f[2] == '1' || f[2] == '2');
+    return f.size() == 3 && f[0] >= '5' && f[0] <= '9' && (f[1] == 'N' || f[1] == 'E' || f[1] == 'O') &&
+           (f[2] == '1' || f[2] == '2');
 }
 
 std::string MockDevice::handle(const std::string& line) {
@@ -120,7 +121,8 @@ std::string MockDevice::handle(const std::string& line) {
     if (cmd == "I2C_MASTER_WRITE_READ") {
         uint32_t a, len;
         Bytes data;
-        if (!num(1, a) || a > 0x7F || t.size() < 4 || !fromHex(t[2], data) || !num(3, len) || len == 0 || len > 255) return "ERR BAD_ARG";
+        if (!num(1, a) || a > 0x7F || t.size() < 4 || !fromHex(t[2], data) || !num(3, len) || len == 0 || len > 255)
+            return "ERR BAD_ARG";
         if (!peer_) return "ERR NO_PEER";
         if (corruptI2c_ && !data.empty()) data[0] ^= 0x01;
         if (!peer_->busI2cWrite(static_cast<uint8_t>(a), data)) return "ERR NACK";
@@ -130,7 +132,7 @@ std::string MockDevice::handle(const std::string& line) {
 
     if (cmd == "RS485_CONFIG") {
         uint32_t v;
-        const std::string fmt = t.size() > 2 ? t[2] : "8N1";
+        const std::string fmt = t.size() > 2 ? t[2] : proto::kRs485DefaultFormat;
         if (!num(1, v) || v == 0 || !validFormat(fmt)) return "ERR BAD_ARG";
         rs485Baud_ = v;
         rs485Format_ = fmt;

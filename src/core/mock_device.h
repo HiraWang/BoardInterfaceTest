@@ -4,6 +4,7 @@
 #include <string>
 
 #include "core/hex.h"
+#include "core/protocol.h"
 #include "core/transport.h"
 
 namespace bt {
@@ -42,8 +43,8 @@ private:
     bool i2cHasRx_ = false;
     Bytes i2cRx_;
 
-    uint32_t rs485Baud_ = 115200;
-    std::string rs485Format_ = "8N1";
+    uint32_t rs485Baud_ = proto::kRs485DefaultBaud;
+    std::string rs485Format_ = proto::kRs485DefaultFormat;
     bool rs485Armed_ = false;
     bool rs485Echo_ = false;
     bool inEcho_ = false;
@@ -54,7 +55,8 @@ private:
 // Transport that feeds lines to a MockDevice and queues its replies.
 class MockTransport : public ITransport {
 public:
-    MockTransport(std::string name, std::shared_ptr<MockDevice> device) : name_(std::move(name)), device_(std::move(device)) {}
+    MockTransport(std::string name, std::shared_ptr<MockDevice> device)
+        : name_(std::move(name)), device_(std::move(device)) {}
 
     std::string name() const override { return name_; }
     Status write(const uint8_t* data, size_t len) override;

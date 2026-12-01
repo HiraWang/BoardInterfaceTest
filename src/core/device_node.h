@@ -5,6 +5,7 @@
 
 #include "core/hex.h"
 #include "core/line_channel.h"
+#include "core/protocol.h"
 #include "core/status.h"
 
 namespace bt {
@@ -37,7 +38,7 @@ public:
     Result<Bytes> i2cMasterWriteRead(uint8_t addr7, const Bytes& data, size_t readLen);  // repeated start
 
     // --- RS485
-    Status rs485Config(uint32_t baud, const std::string& format = "8N1");
+    Status rs485Config(uint32_t baud, const std::string& format = proto::kRs485DefaultFormat);
     Status rs485Echo(bool on);
     Status rs485RxArm();
     Status rs485Send(const Bytes& data);

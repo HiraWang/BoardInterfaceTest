@@ -47,9 +47,18 @@ struct Status {
 
     std::string describe() const {
         if (ok()) return "OK";
-        return message.empty() ? std::string(toString(code)) : std::string(toString(code)) + ": " + message;
+        std::string text = toString(code);
+        if (!message.empty()) text += ": " + message;
+        return text;
     }
 };
+
+// Evaluates a Status expression and returns it from the enclosing function when it is an error.
+#define BT_RETURN_IF_ERROR(expr)                 \
+    do {                                         \
+        ::bt::Status bt_status_ = (expr);        \
+        if (!bt_status_.ok()) return bt_status_; \
+    } while (0)
 
 template <typename T>
 struct Result {
@@ -69,6 +78,7 @@ struct Result {
         r.status = std::move(s);
         return r;
     }
+    static Result fail(Err code, std::string message = {}) { return fail(Status::fail(code, std::move(message))); }
 };
 
 }  // namespace bt

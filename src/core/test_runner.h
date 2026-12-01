@@ -82,7 +82,8 @@ private:
     // One complete exchange, returns the first error or a mismatch.
     Status i2cWriteCheck(DeviceNode& master, DeviceNode& slave, uint8_t addr, const Bytes& payload);
     Status i2cReadCheck(DeviceNode& master, DeviceNode& slave, uint8_t addr, const Bytes& reply);
-    Status i2cWriteReadCheck(DeviceNode& master, DeviceNode& slave, uint8_t addr, const Bytes& written, const Bytes& reply);
+    Status i2cWriteReadCheck(DeviceNode& master, DeviceNode& slave, uint8_t addr, const Bytes& written,
+                             const Bytes& reply);
     Status rs485Check(DeviceNode& tx, DeviceNode& rx, const Bytes& payload);
     Status rs485EchoCheck(DeviceNode& tx, DeviceNode& echoer, const Bytes& payload);
 

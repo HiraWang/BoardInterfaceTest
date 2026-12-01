@@ -20,6 +20,11 @@ using namespace bt;
 
 namespace {
 
+// Defaults of the control ports (PC <-> board), keep in sync with the help text.
+constexpr uint32_t kDefaultControlBaud = 115200;
+constexpr int kDefaultArduinoResetDelayMs = 2000;  // Uno/Nano reset when the port is opened
+constexpr int kDefaultSendTimeoutMs = 1000;        // reply timeout of the "send" command
+
 // ---------------------------------------------------------------------------
 // argument parsing
 // ---------------------------------------------------------------------------
@@ -29,6 +34,7 @@ struct Args {
     std::set<std::string> flags;
     std::string error;
 
+    bool flag(const std::string& name) const { return flags.count(name) != 0; }
     bool has(const std::string& k) const { return options.count(k) != 0; }
     std::string get(const std::string& k, const std::string& def = {}) const {
         auto it = options.find(k);
@@ -42,6 +48,7 @@ struct Args {
         }
         return v;
     }
+    int getInt(const std::string& k, int def) const { return static_cast<int>(getUint(k, static_cast<uint32_t>(def))); }
 };
 
 Args parseArgs(int argc, char** argv, int first) {
@@ -49,7 +56,7 @@ Args parseArgs(int argc, char** argv, int first) {
     Args a;
     for (int i = first; i < argc; ++i) {
         std::string t = argv[i];
-        if (t.rfind("--", 0) == 0) {
+        if (t.starts_with("--")) {
             if (boolFlags.count(t)) {
                 a.flags.insert(t);
             } else if (i + 1 < argc) {
@@ -62,6 +69,14 @@ Args parseArgs(int argc, char** argv, int first) {
         }
     }
     return a;
+}
+
+// "a,b,c" -> {"a", "b", "c"}; empty items are kept, the caller decides what they mean.
+std::vector<std::string> splitComma(const std::string& text) {
+    std::vector<std::string> items;
+    std::stringstream ss(text);
+    for (std::string item; std::getline(ss, item, ',');) items.push_back(item);
+    return items;
 }
 
 void usage() {
@@ -111,7 +126,15 @@ struct Rig {
 
 LineChannel::Trace makeTrace(const std::string& label, bool verbose) {
     if (!verbose) return {};
-    return [label](const std::string& dir, const std::string& text) { std::printf("    %-8s %s %s\n", label.c_str(), dir.c_str(), text.c_str()); };
+    return [label](const std::string& dir, const std::string& text) {
+        std::printf("    %-8s %s %s\n", label.c_str(), dir.c_str(), text.c_str());
+    };
+}
+
+std::unique_ptr<DeviceNode> makeNode(const std::string& label, std::unique_ptr<ITransport> transport, bool verbose) {
+    auto node = std::make_unique<DeviceNode>(label, std::make_unique<LineChannel>(std::move(transport)));
+    node->setTrace(makeTrace(label, verbose));
+    return node;
 }
 
 Rig makeMockRig(bool injectFault, bool verbose) {
@@ -125,27 +148,18 @@ Rig makeMockRig(bool injectFault, bool verbose) {
         r.mockArduino->setI2cCorruption(true);
     }
 
-    r.arduino = std::make_unique<DeviceNode>("arduino", std::make_unique<LineChannel>(std::make_unique<MockTransport>("mock:arduino", r.mockArduino)));
-    r.dut = std::make_unique<DeviceNode>("dut", std::make_unique<LineChannel>(std::make_unique<MockTransport>("mock:dut", r.mockDut)));
-    r.arduino->setTrace(makeTrace("arduino", verbose));
-    r.dut->setTrace(makeTrace("dut", verbose));
+    r.arduino = makeNode("arduino", std::make_unique<MockTransport>("mock:arduino", r.mockArduino), verbose);
+    r.dut = makeNode("dut", std::make_unique<MockTransport>("mock:dut", r.mockDut), verbose);
     return r;
 }
 
-std::unique_ptr<DeviceNode> openSerialNode(const std::string& label, const std::string& port, uint32_t baud, int resetDelayMs, bool dtr, bool verbose) {
-    SerialConfig cfg;
-    cfg.port = port;
-    cfg.baud = baud;
-    cfg.resetDelayMs = resetDelayMs;
-    cfg.dtr = dtr;
-    auto p = SerialPort::open(cfg);
-    if (!p.ok()) {
-        std::fprintf(stderr, "error: %s\n", p.status.describe().c_str());
+std::unique_ptr<DeviceNode> openSerialNode(const std::string& label, const SerialConfig& cfg, bool verbose) {
+    auto port = SerialPort::open(cfg);
+    if (!port.ok()) {
+        std::fprintf(stderr, "error: %s\n", port.status.describe().c_str());
         return nullptr;
     }
-    auto node = std::make_unique<DeviceNode>(label, std::make_unique<LineChannel>(std::move(p.value)));
-    node->setTrace(makeTrace(label, verbose));
-    return node;
+    return makeNode(label, std::move(port.value), verbose);
 }
 
 bool makeSerialRig(const Args& a, Rig& rig) {
@@ -153,16 +167,36 @@ bool makeSerialRig(const Args& a, Rig& rig) {
         std::fprintf(stderr, "error: --arduino and --dut are required (or use --mock)\n");
         return false;
     }
-    const uint32_t baud = a.getUint("--baud", 115200);
-    const bool verbose = a.flags.count("--verbose") != 0;
-    const bool dtr = a.flags.count("--no-dtr") == 0;
-    rig.arduino = openSerialNode("arduino", a.get("--arduino"), a.getUint("--arduino-baud", baud), static_cast<int>(a.getUint("--reset-delay", 2000)), dtr, verbose);
-    rig.dut = openSerialNode("dut", a.get("--dut"), a.getUint("--dut-baud", baud), 0, dtr, verbose);
+    const uint32_t baud = a.getUint("--baud", kDefaultControlBaud);
+    const bool verbose = a.flag("--verbose");
+
+    SerialConfig arduinoCfg;
+    arduinoCfg.port = a.get("--arduino");
+    arduinoCfg.baud = a.getUint("--arduino-baud", baud);
+    arduinoCfg.resetDelayMs = a.getInt("--reset-delay", kDefaultArduinoResetDelayMs);
+    arduinoCfg.dtr = !a.flag("--no-dtr");
+    rig.arduino = openSerialNode("arduino", arduinoCfg, verbose);
+
+    SerialConfig dutCfg;
+    dutCfg.port = a.get("--dut");
+    dutCfg.baud = a.getUint("--dut-baud", baud);
+    dutCfg.resetDelayMs = 0;
+    dutCfg.dtr = !a.flag("--no-dtr");
+    rig.dut = openSerialNode("dut", dutCfg, verbose);
+
     return rig.arduino && rig.dut;
 }
 
+bool buildRig(const Args& a, Rig& rig) {
+    if (a.flag("--mock")) {
+        rig = makeMockRig(false, a.flag("--verbose"));
+        return true;
+    }
+    return makeSerialRig(a, rig);
+}
+
 // ---------------------------------------------------------------------------
-// running tests / printing the report
+// test options
 // ---------------------------------------------------------------------------
 bool parseIfaces(const std::string& text, std::vector<Iface>& out) {
     out.clear();
@@ -170,13 +204,15 @@ bool parseIfaces(const std::string& text, std::vector<Iface>& out) {
         out = {Iface::I2C, Iface::RS485, Iface::USB};
         return true;
     }
-    std::stringstream ss(text);
-    for (std::string w; std::getline(ss, w, ',');) {
-        if (w == "i2c") out.push_back(Iface::I2C);
-        else if (w == "rs485") out.push_back(Iface::RS485);
-        else if (w == "usb") out.push_back(Iface::USB);
-        else {
-            std::fprintf(stderr, "error: unknown interface '%s' (i2c, rs485, usb)\n", w.c_str());
+    for (const std::string& name : splitComma(text)) {
+        if (name == "i2c") {
+            out.push_back(Iface::I2C);
+        } else if (name == "rs485") {
+            out.push_back(Iface::RS485);
+        } else if (name == "usb") {
+            out.push_back(Iface::USB);
+        } else {
+            std::fprintf(stderr, "error: unknown interface '%s' (i2c, rs485, usb)\n", name.c_str());
             return false;
         }
     }
@@ -188,11 +224,10 @@ template <typename T>
 std::vector<T> numberList(const Args& a, const std::string& key, const std::vector<T>& def) {
     if (!a.has(key)) return def;
     std::vector<T> out;
-    std::stringstream ss(a.get(key));
-    for (std::string w; std::getline(ss, w, ',');) {
+    for (const std::string& item : splitComma(a.get(key))) {
         uint32_t v;
-        if (!parseUint(w, v)) {
-            std::fprintf(stderr, "warning: bad item '%s' in %s, using the default list\n", w.c_str(), key.c_str());
+        if (!parseUint(item, v)) {
+            std::fprintf(stderr, "warning: bad item '%s' in %s, using the default list\n", item.c_str(), key.c_str());
             return def;
         }
         out.push_back(static_cast<T>(v));
@@ -200,22 +235,22 @@ std::vector<T> numberList(const Args& a, const std::string& key, const std::vect
     return out.empty() ? def : out;
 }
 
+// "a,b,c" -> list; empty items are skipped, an empty result keeps the default list.
 std::vector<std::string> textList(const Args& a, const std::string& key, const std::vector<std::string>& def) {
     if (!a.has(key)) return def;
     std::vector<std::string> out;
-    std::stringstream ss(a.get(key));
-    for (std::string w; std::getline(ss, w, ',');) {
-        if (!w.empty()) out.push_back(w);
+    for (const std::string& item : splitComma(a.get(key))) {
+        if (!item.empty()) out.push_back(item);
     }
     return out.empty() ? def : out;
 }
 
 TestOptions makeOptions(const Args& a) {
     TestOptions o;
-    o.iterations = static_cast<int>(a.getUint("--iterations", static_cast<uint32_t>(o.iterations)));
+    o.iterations = a.getInt("--iterations", o.iterations);
     o.seed = a.getUint("--seed", o.seed);
     o.maxPayload = a.getUint("--max-len", static_cast<uint32_t>(o.maxPayload));
-    o.timeoutMs = static_cast<int>(a.getUint("--timeout", static_cast<uint32_t>(o.timeoutMs)));
+    o.timeoutMs = a.getInt("--timeout", o.timeoutMs);
     if (o.maxPayload < 1) o.maxPayload = 1;
 
     o.arduinoI2cAddr = static_cast<uint8_t>(a.getUint("--i2c-addr-arduino", o.arduinoI2cAddr));
@@ -231,42 +266,76 @@ TestOptions makeOptions(const Args& a) {
     o.rs485Lengths = numberList(a, "--rs485-lengths", o.rs485Lengths);
 
     o.patternLen = a.getUint("--pattern-len", static_cast<uint32_t>(o.patternLen));
-    o.burstCount = static_cast<int>(a.getUint("--burst", static_cast<uint32_t>(o.burstCount)));
+    o.burstCount = a.getInt("--burst", o.burstCount);
     return o;
+}
+
+// ---------------------------------------------------------------------------
+// printing the report
+// ---------------------------------------------------------------------------
+
+// "18/20 ok"; empty for a skipped case.
+std::string passCountText(const TestResult& r) {
+    if (r.outcome == Outcome::Skip) return {};
+    return std::to_string(r.iterations - r.failures) + "/" + std::to_string(r.iterations) + " ok";
+}
+
+// Column widths follow the widest entry, so the report stays aligned whatever options are used.
+struct ColumnWidths {
+    int iface = 0, item = 0, dir = 0, setting = 0, count = 0;
+};
+
+ColumnWidths measureColumns(const std::vector<TestResult>& results, const std::vector<std::string>& counts) {
+    auto widen = [](int& width, const std::string& text) { width = std::max(width, static_cast<int>(text.size())); };
+    ColumnWidths w;
+    for (size_t i = 0; i < results.size(); ++i) {
+        const CaseId& id = results[i].id;
+        widen(w.iface, id.iface);
+        widen(w.item, id.item);
+        widen(w.dir, id.dir);
+        widen(w.setting, id.setting);
+        widen(w.count, counts[i]);
+    }
+    return w;
+}
+
+// One report line; a failure puts its detail on an indented second line.
+void printResult(const TestResult& r, const std::string& count, const ColumnWidths& w) {
+    const CaseId& id = r.id;
+    std::printf("[%s] %-*s  %-*s  %-*s  %-*s  %*s", toString(r.outcome), w.iface, id.iface.c_str(), w.item,
+                id.item.c_str(), w.dir, id.dir.c_str(), w.setting, id.setting.c_str(), w.count, count.c_str());
+    if (r.outcome == Outcome::Fail) {
+        std::printf("\n       %s", r.detail.c_str());
+    } else if (!r.detail.empty()) {
+        std::printf("  %s", r.detail.c_str());
+    }
+    std::printf("\n");
 }
 
 int runTests(Rig& rig, const TestOptions& opt, const std::vector<Iface>& ifaces) {
     std::printf("seed=%u iterations=%d max-len=%zu\n", opt.seed, opt.iterations, opt.maxPayload);
     TestRunner runner(*rig.arduino, *rig.dut, opt);
-    auto results = runner.run(ifaces);
+    const auto results = runner.run(ifaces);
 
-    // Column widths follow the widest entry, so the report stays aligned whatever options are used.
-    size_t wIface = 0, wItem = 0, wDir = 0, wSetting = 0, wCount = 0;
     std::vector<std::string> counts;
-    for (const auto& r : results) {
-        counts.push_back(r.outcome == Outcome::Skip ? std::string()
-                                                    : std::to_string(r.iterations - r.failures) + "/" + std::to_string(r.iterations) + " ok");
-        wIface = std::max(wIface, r.id.iface.size());
-        wItem = std::max(wItem, r.id.item.size());
-        wDir = std::max(wDir, r.id.dir.size());
-        wSetting = std::max(wSetting, r.id.setting.size());
-        wCount = std::max(wCount, counts.back().size());
-    }
+    for (const auto& r : results) counts.push_back(passCountText(r));
+    const ColumnWidths widths = measureColumns(results, counts);
 
     int pass = 0, fail = 0, skip = 0;
     for (size_t i = 0; i < results.size(); ++i) {
-        const auto& r = results[i];
-        std::printf("[%s] %-*s  %-*s  %-*s  %-*s  %*s", toString(r.outcome), static_cast<int>(wIface), r.id.iface.c_str(),
-                    static_cast<int>(wItem), r.id.item.c_str(), static_cast<int>(wDir), r.id.dir.c_str(), static_cast<int>(wSetting),
-                    r.id.setting.c_str(), static_cast<int>(wCount), counts[i].c_str());
-        if (r.outcome != Outcome::Fail && !r.detail.empty()) std::printf("  %s", r.detail.c_str());
-        if (r.outcome == Outcome::Fail) std::printf("\n       %s", r.detail.c_str());
-        std::printf("\n");
-        (r.outcome == Outcome::Pass ? pass : r.outcome == Outcome::Fail ? fail : skip)++;
+        printResult(results[i], counts[i], widths);
+        switch (results[i].outcome) {
+        case Outcome::Pass: ++pass; break;
+        case Outcome::Fail: ++fail; break;
+        case Outcome::Skip: ++skip; break;
+        }
     }
     std::printf("\n%d passed, %d failed, %d skipped\n", pass, fail, skip);
     return fail == 0 ? 0 : 1;
 }
+
+// "OK" or "OK <payload>", the way the board itself answers.
+std::string okLine(const std::string& payload) { return payload.empty() ? "OK" : "OK " + payload; }
 
 // ---------------------------------------------------------------------------
 // commands
@@ -279,16 +348,18 @@ int cmdPorts() {
 }
 
 int cmdSelftest(const Args& a) {
-    Rig rig = makeMockRig(a.flags.count("--inject-fault") != 0, a.flags.count("--verbose") != 0);
+    const bool injectFault = a.flag("--inject-fault");
+    Rig rig = makeMockRig(injectFault, a.flag("--verbose"));
     std::vector<Iface> ifaces;
     parseIfaces("all", ifaces);
     int rc = runTests(rig, makeOptions(a), ifaces);
-    if (a.flags.count("--inject-fault")) {
-        std::puts(rc != 0 ? "(fault injection: failures above are expected, the runner caught them)"
-                          : "BUG: injected fault was not detected");
-        return rc != 0 ? 0 : 1;
-    }
-    return rc;
+    if (!injectFault) return rc;
+
+    // With faults injected, the run is only correct if the runner reported failures.
+    const bool detected = rc != 0;
+    std::puts(detected ? "(fault injection: failures above are expected, the runner caught them)"
+                       : "BUG: injected fault was not detected");
+    return detected ? 0 : 1;
 }
 
 int cmdSend(const Args& a) {
@@ -296,27 +367,24 @@ int cmdSend(const Args& a) {
         std::fprintf(stderr, "usage: boardtest send --port COMx <command...>\n");
         return 2;
     }
-    auto node = openSerialNode("board", a.get("--port"), a.getUint("--baud", 115200), static_cast<int>(a.getUint("--reset-delay", 0)),
-                               a.flags.count("--no-dtr") == 0, false);
+    SerialConfig cfg;
+    cfg.port = a.get("--port");
+    cfg.baud = a.getUint("--baud", kDefaultControlBaud);
+    cfg.resetDelayMs = a.getInt("--reset-delay", 0);
+    cfg.dtr = !a.flag("--no-dtr");
+    auto node = openSerialNode("board", cfg, false);
     if (!node) return 2;
+
     std::string cmd;
-    for (const auto& w : a.positional) cmd += (cmd.empty() ? "" : " ") + w;
-    node->setCommandTimeoutMs(static_cast<int>(a.getUint("--timeout", 1000)));
-    auto r = node->raw(cmd);
-    if (!r.ok()) {
-        std::fprintf(stderr, "%s\n", r.status.describe().c_str());
+    for (const auto& word : a.positional) cmd += (cmd.empty() ? "" : " ") + word;
+    node->setCommandTimeoutMs(a.getInt("--timeout", kDefaultSendTimeoutMs));
+    auto reply = node->raw(cmd);
+    if (!reply.ok()) {
+        std::fprintf(stderr, "%s\n", reply.status.describe().c_str());
         return 1;
     }
-    std::puts(r.value.empty() ? "OK" : ("OK " + r.value).c_str());
+    std::puts(okLine(reply.value).c_str());
     return 0;
-}
-
-bool buildRig(const Args& a, Rig& rig) {
-    if (a.flags.count("--mock")) {
-        rig = makeMockRig(false, a.flags.count("--verbose") != 0);
-        return true;
-    }
-    return makeSerialRig(a, rig);
 }
 
 int cmdRun(const Args& a) {
@@ -327,13 +395,21 @@ int cmdRun(const Args& a) {
     return runTests(rig, makeOptions(a), ifaces);
 }
 
+// Prints the prompt and reads one line; false at end of input.
+bool readShellLine(std::string& line) {
+    std::printf("> ");
+    std::fflush(stdout);
+    return static_cast<bool>(std::getline(std::cin, line));
+}
+
 int cmdShell(const Args& a) {
     Rig rig;
     if (!buildRig(a, rig)) return 2;
     std::puts("commands: arduino <cmd> | dut <cmd> | run [i2c,rs485,usb] | quit");
 
     std::string line;
-    while (std::printf("> "), std::fflush(stdout), std::getline(std::cin, line)) {
+    while (readShellLine(line)) {
+        // "<head> <rest>"
         std::istringstream in(line);
         std::string head;
         in >> head;
@@ -347,9 +423,10 @@ int cmdShell(const Args& a) {
             std::vector<Iface> ifaces;
             if (parseIfaces(rest, ifaces)) runTests(rig, makeOptions(a), ifaces);
         } else if (head == "arduino" || head == "dut") {
-            DeviceNode& n = head == "arduino" ? *rig.arduino : *rig.dut;
-            auto r = n.raw(rest);
-            std::puts(r.ok() ? (r.value.empty() ? "OK" : ("OK " + r.value).c_str()) : ("ERR " + r.status.describe()).c_str());
+            DeviceNode& node = head == "arduino" ? *rig.arduino : *rig.dut;
+            auto reply = node.raw(rest);
+            const std::string text = reply.ok() ? okLine(reply.value) : "ERR " + reply.status.describe();
+            std::puts(text.c_str());
         } else {
             std::puts("unknown command");
         }
