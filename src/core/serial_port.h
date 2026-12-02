@@ -10,8 +10,8 @@
 namespace bt {
 
 struct SerialConfig {
-    std::string port;          // "COM5" (COM10 and above are handled automatically)
-    uint32_t baud = 115200;    // 8N1, no flow control
+    std::string port;        // "COM5" (COM10 and above are handled automatically)
+    uint32_t baud = 115200;  // 8N1, no flow control
     // Opening the port toggles DTR, which resets most Arduino boards (Uno/Nano/Mega).
     // Wait this long after opening so the sketch is running before the first command.
     int resetDelayMs = 0;

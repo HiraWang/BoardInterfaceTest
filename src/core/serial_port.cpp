@@ -46,7 +46,8 @@ Result<std::unique_ptr<SerialPort>> SerialPort::Open(const SerialConfig& cfg) {
 
     HANDLE h = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) {
-        return Result<std::unique_ptr<SerialPort>>::Fail(Err::Io, "cannot open " + cfg.port + ": " + LastErrorText(GetLastError()));
+        return Result<std::unique_ptr<SerialPort>>::Fail(
+            Err::Io, "cannot open " + cfg.port + ": " + LastErrorText(GetLastError()));
     }
 
     DCB dcb{};
@@ -153,8 +154,7 @@ SerialPort::SerialPort() : impl_(new Impl) {}
 SerialPort::~SerialPort() = default;
 
 Result<std::unique_ptr<SerialPort>> SerialPort::Open(const SerialConfig&) {
-    return Result<std::unique_ptr<SerialPort>>::Fail(Err::NotSupported,
-                                                     "serial port is only implemented for Windows");
+    return Result<std::unique_ptr<SerialPort>>::Fail(Err::NotSupported, "serial port is only implemented for Windows");
 }
 
 std::vector<std::string> SerialPort::ListPorts() { return {}; }

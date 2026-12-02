@@ -8,18 +8,24 @@ namespace bt {
 
 const char* ToString(Iface i) {
     switch (i) {
-    case Iface::I2C: return "i2c";
-    case Iface::RS485: return "rs485";
-    case Iface::USB: return "usb";
+        case Iface::I2C:
+            return "i2c";
+        case Iface::RS485:
+            return "rs485";
+        case Iface::USB:
+            return "usb";
     }
     return "?";
 }
 
 const char* ToString(Outcome o) {
     switch (o) {
-    case Outcome::Pass: return "PASS";
-    case Outcome::Fail: return "FAIL";
-    case Outcome::Skip: return "SKIP";
+        case Outcome::Pass:
+            return "PASS";
+        case Outcome::Fail:
+            return "FAIL";
+        case Outcome::Skip:
+            return "SKIP";
     }
     return "?";
 }
@@ -423,9 +429,15 @@ std::vector<TestResult> TestRunner::Run(const std::vector<Iface>& interfaces) {
 
     for (Iface i : interfaces) {
         switch (i) {
-        case Iface::I2C: RunI2c(out); break;
-        case Iface::RS485: RunRs485(out); break;
-        case Iface::USB: RunUsb(out); break;
+            case Iface::I2C:
+                RunI2c(out);
+                break;
+            case Iface::RS485:
+                RunRs485(out);
+                break;
+            case Iface::USB:
+                RunUsb(out);
+                break;
         }
     }
     return out;

@@ -19,10 +19,10 @@ const char* ToString(Outcome o);
 
 // Nothing here depends on the DUT's real specification: every value is a default that the command line can override.
 struct TestOptions {
-    int iterations = 20;      // random payloads per case
-    uint32_t seed = 1;        // same seed -> same payload sequence
-    size_t maxPayload = 32;   // random payload length is in [1, maxPayload]
-    int timeoutMs = 500;      // wait for slave-side data
+    int iterations = 20;     // random payloads per case
+    uint32_t seed = 1;       // same seed -> same payload sequence
+    size_t maxPayload = 32;  // random payload length is in [1, maxPayload]
+    int timeoutMs = 500;     // wait for slave-side data
 
     // I2C
     uint8_t arduinoI2cAddr = 0x30;  // address the Arduino answers to when it is the slave
@@ -99,8 +99,7 @@ private:
     void RunUsb(std::vector<TestResult>& out);
 
     // Resets both boards, then calls `iteration(0 .. count-1)`; every failing iteration is counted.
-    TestResult RunCase(const CaseId& id, DeviceNode& boardA, DeviceNode& boardB, int count,
-                       const Iteration& iteration);
+    TestResult RunCase(const CaseId& id, DeviceNode& boardA, DeviceNode& boardB, int count, const Iteration& iteration);
 
     // One complete exchange, returns the first error or a mismatch.
     Status I2cWriteCheck(DeviceNode& master, DeviceNode& slave, uint8_t addr, const Bytes& payload);

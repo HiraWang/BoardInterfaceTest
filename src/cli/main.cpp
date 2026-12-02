@@ -132,7 +132,8 @@ LineChannel::Trace MakeTrace(const std::string& label, bool verbose) {
 }
 
 std::unique_ptr<DeviceNode> MakeNode(const std::string& label, std::unique_ptr<ITransport> transport, bool verbose) {
-    std::unique_ptr<DeviceNode> node = std::make_unique<DeviceNode>(label, std::make_unique<LineChannel>(std::move(transport)));
+    std::unique_ptr<DeviceNode> node =
+        std::make_unique<DeviceNode>(label, std::make_unique<LineChannel>(std::move(transport)));
     node->SetTrace(MakeTrace(label, verbose));
     return node;
 }
@@ -327,9 +328,15 @@ int RunTests(Rig& rig, const TestOptions& opt, const std::vector<Iface>& ifaces)
     for (size_t i = 0; i < results.size(); ++i) {
         PrintResult(results[i], counts[i], widths);
         switch (results[i].outcome) {
-        case Outcome::Pass: ++pass; break;
-        case Outcome::Fail: ++fail; break;
-        case Outcome::Skip: ++skip; break;
+            case Outcome::Pass:
+                ++pass;
+                break;
+            case Outcome::Fail:
+                ++fail;
+                break;
+            case Outcome::Skip:
+                ++skip;
+                break;
         }
     }
     std::printf("\n%d passed, %d failed, %d skipped\n", pass, fail, skip);
