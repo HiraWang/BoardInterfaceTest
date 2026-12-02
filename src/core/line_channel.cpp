@@ -6,12 +6,11 @@
 
 namespace bt {
 
-using Clock = std::chrono::steady_clock;
-
 LineChannel::LineChannel(std::unique_ptr<ITransport> transport) : transport_(std::move(transport)) {}
 
 Result<std::string> LineChannel::ReadLine(int timeoutMs) {
-    const auto deadline = Clock::now() + std::chrono::milliseconds(timeoutMs);
+    const std::chrono::steady_clock::time_point deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     for (;;) {
         // Hand out a complete, non-empty line if we already have one.
         size_t nl;
@@ -22,43 +21,42 @@ Result<std::string> LineChannel::ReadLine(int timeoutMs) {
             if (!line.empty()) return Result<std::string>::Success(std::move(line));
         }
 
-        auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
-        if (left <= 0) return Result<std::string>::Fail(Err::Timeout, "no reply from " + Name());
+        const std::chrono::milliseconds left =
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+        if (left.count() <= 0) return Result<std::string>::Fail(Err::Timeout, "no reply from " + Name());
 
         uint8_t buf[256];
-        auto r = transport_->Read(buf, sizeof(buf), static_cast<int>(left));
+        Result<size_t> r = transport_->Read(buf, sizeof(buf), static_cast<int>(left.count()));
         if (!r.Ok()) return Result<std::string>::Fail(r.status);
         rx_.append(reinterpret_cast<const char*>(buf), r.value);
     }
 }
 
 Result<std::string> LineChannel::Transact(const std::string& cmd, int timeoutMs) {
-    using R = Result<std::string>;
-
     transport_->DiscardInput();  // drop boot banners / stale replies
     rx_.clear();
 
     if (trace_) trace_("TX", cmd);
     const std::string line = cmd + "\n";
     Status w = transport_->Write(reinterpret_cast<const uint8_t*>(line.data()), line.size());
-    if (!w.Ok()) return R::Fail(w);
+    if (!w.Ok()) return Result<std::string>::Fail(w);
 
-    auto reply = ReadLine(timeoutMs);
+    Result<std::string> reply = ReadLine(timeoutMs);
     if (!reply.Ok()) return reply;
     const std::string& text = reply.value;
     if (trace_) trace_("RX", text);
 
-    if (text == "OK") return R::Success("");
-    if (text.starts_with("OK ")) return R::Success(text.substr(3));
+    if (text == "OK") return Result<std::string>::Success("");
+    if (text.starts_with("OK ")) return Result<std::string>::Success(text.substr(3));
 
     if (text == "ERR" || text.starts_with("ERR ")) {
         std::string rest = text.size() > 4 ? text.substr(4) : "";
         std::string code = rest.substr(0, rest.find(' '));
-        if (code == proto::errcode::kNack) return R::Fail(Err::Nack, rest);
-        if (code == proto::errcode::kTimeout) return R::Fail(Err::Timeout, rest);
-        return R::Fail(Err::Device, rest);
+        if (code == proto::errcode::kNack) return Result<std::string>::Fail(Err::Nack, rest);
+        if (code == proto::errcode::kTimeout) return Result<std::string>::Fail(Err::Timeout, rest);
+        return Result<std::string>::Fail(Err::Device, rest);
     }
-    return R::Fail(Err::Protocol, "unexpected reply: " + text);
+    return Result<std::string>::Fail(Err::Protocol, "unexpected reply: " + text);
 }
 
 }  // namespace bt

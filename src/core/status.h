@@ -35,7 +35,6 @@ struct Status {
     std::string message;
 
     bool Ok() const { return code == Err::Ok; }
-    explicit operator bool() const { return Ok(); }
 
     static Status Success() { return Status{}; }
     static Status Fail(Err c, std::string msg = {}) {
@@ -66,7 +65,6 @@ struct Result {
     T value{};
 
     bool Ok() const { return status.Ok(); }
-    explicit operator bool() const { return Ok(); }
 
     static Result Success(T v) {
         Result r;

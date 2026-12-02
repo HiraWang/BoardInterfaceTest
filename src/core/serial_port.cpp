@@ -28,8 +28,8 @@ static std::string LastErrorText(DWORD err) {
     DWORD n =
         FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
                        nullptr, err, 0, reinterpret_cast<LPSTR>(&buf), 0, nullptr);
-    std::string s = (n && buf) ? std::string(buf, n) : "error " + std::to_string(err);
-    if (buf) LocalFree(buf);
+    std::string s = (n != 0 && buf != nullptr) ? std::string(buf, n) : "error " + std::to_string(err);
+    if (buf != nullptr) LocalFree(buf);
     while (!s.empty() && (s.back() == '\r' || s.back() == '\n' || s.back() == ' ')) s.pop_back();
     return s;
 }
@@ -41,14 +41,12 @@ SerialPort::~SerialPort() {
 }
 
 Result<std::unique_ptr<SerialPort>> SerialPort::Open(const SerialConfig& cfg) {
-    using R = Result<std::unique_ptr<SerialPort>>;
-
     std::string path = cfg.port;
-    if (!path.starts_with("\\\\.\\")) path ="\\\\.\\" + path;  // needed for COM10+
+    if (!path.starts_with("\\\\.\\")) path = "\\\\.\\" + path;  // needed for COM10+
 
     HANDLE h = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE) {
-        return R::Fail(Err::Io, "cannot open " + cfg.port + ": " + LastErrorText(GetLastError()));
+        return Result<std::unique_ptr<SerialPort>>::Fail(Err::Io, "cannot open " + cfg.port + ": " + LastErrorText(GetLastError()));
     }
 
     DCB dcb{};
@@ -56,7 +54,7 @@ Result<std::unique_ptr<SerialPort>> SerialPort::Open(const SerialConfig& cfg) {
     if (!GetCommState(h, &dcb)) {
         DWORD e = GetLastError();
         CloseHandle(h);
-        return R::Fail(Err::Io, "GetCommState: " + LastErrorText(e));
+        return Result<std::unique_ptr<SerialPort>>::Fail(Err::Io, "GetCommState: " + LastErrorText(e));
     }
     dcb.BaudRate = cfg.baud;
     dcb.ByteSize = 8;
@@ -75,7 +73,7 @@ Result<std::unique_ptr<SerialPort>> SerialPort::Open(const SerialConfig& cfg) {
     if (!SetCommState(h, &dcb)) {
         DWORD e = GetLastError();
         CloseHandle(h);
-        return R::Fail(Err::Io, "SetCommState: " + LastErrorText(e));
+        return Result<std::unique_ptr<SerialPort>>::Fail(Err::Io, "SetCommState: " + LastErrorText(e));
     }
     SetupComm(h, 4096, 4096);
 
@@ -85,7 +83,7 @@ Result<std::unique_ptr<SerialPort>> SerialPort::Open(const SerialConfig& cfg) {
     std::unique_ptr<SerialPort> p(new SerialPort);
     p->impl_->handle = h;
     p->impl_->name = cfg.port;
-    return R::Success(std::move(p));
+    return Result<std::unique_ptr<SerialPort>>::Success(std::move(p));
 }
 
 std::vector<std::string> SerialPort::ListPorts() {
@@ -96,7 +94,7 @@ std::vector<std::string> SerialPort::ListPorts() {
         if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || buf.size() > (1u << 24)) return ports;
         buf.resize(buf.size() * 2);
     }
-    for (const char* p = buf.data(); *p; p += std::strlen(p) + 1) {
+    for (const char* p = buf.data(); *p != '\0'; p += std::strlen(p) + 1) {
         if (std::strncmp(p, "COM", 3) == 0 && std::isdigit(static_cast<unsigned char>(p[3]))) ports.emplace_back(p);
     }
     std::sort(ports.begin(), ports.end(), [](const std::string& a, const std::string& b) {

@@ -34,6 +34,11 @@
   - 變數、參數、struct 欄位用 camelCase；私有成員再加底線結尾（`rng_`）；存放 lambda 的區域變數也算變數（`setSpeed`）。
   - 常數用 `k` 前綴（`kRs485DefaultBaud`、`proto::cmd::kPing`）；型別與列舉值用 PascalCase。
   - 函式名稱不可與型別同名（例如 `Bytes`、`Err`），會在該作用域遮蔽型別。
+- **可讀性優先、少用語法糖**（新程式與重構皆適用；重構時效果必須完全相同）：
+  - 一律寫出完整型別，例如 `Result<std::string> reply = ReadLine(...)`、`for (const TestResult& r : results)`。`auto` 只用在型別寫不出來的地方；需要具名的 lambda 時，優先改成獨立函式，或用已有的 `std::function` 別名宣告（如 `const Setup setSpeed = ...`）。
+  - 不為了少打字而定義型別別名（如 `using R = Result<...>`）。代表領域概念的別名可以保留：`Bytes`、`Trace`、`Logger`、`Iteration`、`Setup`。
+  - 判斷式寫明比較對象，如 `p != nullptr`、`count(k) != 0`、`*p != '\0'`，不依賴隱式轉 bool。成功與否一律用 `.Ok()`。
+  - 三元運算子只用在簡單取值；有 `&&`/`||` 混用或分支裡還有邏輯時，改寫成 `if`。
 
 ## 4. 修改同步檢查清單（Checklist）
 修改特定功能時，**必須同步更新**以下所有對應檔案：

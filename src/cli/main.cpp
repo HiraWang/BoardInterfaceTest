@@ -37,8 +37,8 @@ struct Args {
     bool Flag(const std::string& name) const { return flags.count(name) != 0; }
     bool Has(const std::string& k) const { return options.count(k) != 0; }
     std::string Get(const std::string& k, const std::string& def = {}) const {
-        auto it = options.find(k);
-        return it == options.end() ? def : it->second;
+        if (!Has(k)) return def;
+        return options.at(k);
     }
     uint32_t GetUint(const std::string& k, uint32_t def) const {
         uint32_t v = def;
@@ -57,7 +57,7 @@ Args ParseArgs(int argc, char** argv, int first) {
     for (int i = first; i < argc; ++i) {
         std::string t = argv[i];
         if (t.starts_with("--")) {
-            if (boolFlags.count(t)) {
+            if (boolFlags.count(t) != 0) {
                 a.flags.insert(t);
             } else if (i + 1 < argc) {
                 a.options[t] = argv[++i];
@@ -132,7 +132,7 @@ LineChannel::Trace MakeTrace(const std::string& label, bool verbose) {
 }
 
 std::unique_ptr<DeviceNode> MakeNode(const std::string& label, std::unique_ptr<ITransport> transport, bool verbose) {
-    auto node = std::make_unique<DeviceNode>(label, std::make_unique<LineChannel>(std::move(transport)));
+    std::unique_ptr<DeviceNode> node = std::make_unique<DeviceNode>(label, std::make_unique<LineChannel>(std::move(transport)));
     node->SetTrace(MakeTrace(label, verbose));
     return node;
 }
@@ -154,7 +154,7 @@ Rig MakeMockRig(bool injectFault, bool verbose) {
 }
 
 std::unique_ptr<DeviceNode> OpenSerialNode(const std::string& label, const SerialConfig& cfg, bool verbose) {
-    auto port = SerialPort::Open(cfg);
+    Result<std::unique_ptr<SerialPort>> port = SerialPort::Open(cfg);
     if (!port.Ok()) {
         std::fprintf(stderr, "error: %s\n", port.status.Describe().c_str());
         return nullptr;
@@ -184,7 +184,7 @@ bool MakeSerialRig(const Args& a, Rig& rig) {
     dutCfg.dtr = !a.Flag("--no-dtr");
     rig.dut = OpenSerialNode("dut", dutCfg, verbose);
 
-    return rig.arduino && rig.dut;
+    return rig.arduino != nullptr && rig.dut != nullptr;
 }
 
 bool BuildRig(const Args& a, Rig& rig) {
@@ -285,16 +285,18 @@ struct ColumnWidths {
     int iface = 0, item = 0, dir = 0, setting = 0, count = 0;
 };
 
+// Grows `width` so that `text` fits.
+void WidenToFit(int& width, const std::string& text) { width = std::max(width, static_cast<int>(text.size())); }
+
 ColumnWidths MeasureColumns(const std::vector<TestResult>& results, const std::vector<std::string>& counts) {
-    auto widen = [](int& width, const std::string& text) { width = std::max(width, static_cast<int>(text.size())); };
     ColumnWidths w;
     for (size_t i = 0; i < results.size(); ++i) {
         const CaseId& id = results[i].id;
-        widen(w.iface, id.iface);
-        widen(w.item, id.item);
-        widen(w.dir, id.dir);
-        widen(w.setting, id.setting);
-        widen(w.count, counts[i]);
+        WidenToFit(w.iface, id.iface);
+        WidenToFit(w.item, id.item);
+        WidenToFit(w.dir, id.dir);
+        WidenToFit(w.setting, id.setting);
+        WidenToFit(w.count, counts[i]);
     }
     return w;
 }
@@ -315,10 +317,10 @@ void PrintResult(const TestResult& r, const std::string& count, const ColumnWidt
 int RunTests(Rig& rig, const TestOptions& opt, const std::vector<Iface>& ifaces) {
     std::printf("seed=%u iterations=%d max-len=%zu\n", opt.seed, opt.iterations, opt.maxPayload);
     TestRunner runner(*rig.arduino, *rig.dut, opt);
-    const auto results = runner.Run(ifaces);
+    const std::vector<TestResult> results = runner.Run(ifaces);
 
     std::vector<std::string> counts;
-    for (const auto& r : results) counts.push_back(PassCountText(r));
+    for (const TestResult& r : results) counts.push_back(PassCountText(r));
     const ColumnWidths widths = MeasureColumns(results, counts);
 
     int pass = 0, fail = 0, skip = 0;
@@ -341,9 +343,9 @@ std::string OkLine(const std::string& payload) { return payload.empty() ? "OK" :
 // commands
 // ---------------------------------------------------------------------------
 int CmdPorts() {
-    auto ports = SerialPort::ListPorts();
+    const std::vector<std::string> ports = SerialPort::ListPorts();
     if (ports.empty()) std::puts("(no COM ports found)");
-    for (const auto& p : ports) std::puts(p.c_str());
+    for (const std::string& p : ports) std::puts(p.c_str());
     return 0;
 }
 
@@ -372,13 +374,17 @@ int CmdSend(const Args& a) {
     cfg.baud = a.GetUint("--baud", kDefaultControlBaud);
     cfg.resetDelayMs = a.GetInt("--reset-delay", 0);
     cfg.dtr = !a.Flag("--no-dtr");
-    auto node = OpenSerialNode("board", cfg, false);
+    std::unique_ptr<DeviceNode> node = OpenSerialNode("board", cfg, false);
     if (!node) return 2;
 
+    // The positional words joined with single spaces.
     std::string cmd;
-    for (const auto& word : a.positional) cmd += (cmd.empty() ? "" : " ") + word;
+    for (const std::string& word : a.positional) {
+        if (!cmd.empty()) cmd += ' ';
+        cmd += word;
+    }
     node->SetCommandTimeoutMs(a.GetInt("--timeout", kDefaultSendTimeoutMs));
-    auto reply = node->Raw(cmd);
+    Result<std::string> reply = node->Raw(cmd);
     if (!reply.Ok()) {
         std::fprintf(stderr, "%s\n", reply.status.Describe().c_str());
         return 1;
@@ -424,7 +430,7 @@ int CmdShell(const Args& a) {
             if (ParseIfaces(rest, ifaces)) RunTests(rig, MakeOptions(a), ifaces);
         } else if (head == "arduino" || head == "dut") {
             DeviceNode& node = head == "arduino" ? *rig.arduino : *rig.dut;
-            auto reply = node.Raw(rest);
+            Result<std::string> reply = node.Raw(rest);
             const std::string text = reply.Ok() ? OkLine(reply.value) : "ERR " + reply.status.Describe();
             std::puts(text.c_str());
         } else {

@@ -34,7 +34,7 @@ TestRunner::TestRunner(DeviceNode& arduino, DeviceNode& dut, TestOptions options
 Bytes TestRunner::RandomBytes(size_t len) {
     std::uniform_int_distribution<int> byte(0, 255);
     Bytes b(len);
-    for (auto& v : b) v = static_cast<uint8_t>(byte(rng_));
+    for (uint8_t& v : b) v = static_cast<uint8_t>(byte(rng_));
     return b;
 }
 
@@ -89,6 +89,11 @@ static TestResult NewResult(const CaseId& id) {
     result.id = id;
     result.name = JoinName(id);
     return result;
+}
+
+// Sets the same line settings on both RS485 boards; every command is sent, returns the first error.
+static Status Rs485ConfigBoth(DeviceNode& tx, DeviceNode& rx, uint32_t baud, const std::string& format) {
+    return FirstError({tx.Rs485Config(baud, format), rx.Rs485Config(baud, format)});
 }
 
 // "arduino->dut"
@@ -176,14 +181,14 @@ private:
 Status TestRunner::I2cWriteCheck(DeviceNode& master, DeviceNode& slave, uint8_t addr, const Bytes& payload) {
     BT_RETURN_IF_ERROR(slave.I2cSlaveArm(addr));
     BT_RETURN_IF_ERROR(master.I2cMasterWrite(addr, payload));
-    auto got = slave.I2cSlaveFetch(opt_.timeoutMs);
+    Result<Bytes> got = slave.I2cSlaveFetch(opt_.timeoutMs);
     if (!got.Ok()) return got.status;
     return ExpectEqual("slave received", payload, got.value);
 }
 
 Status TestRunner::I2cReadCheck(DeviceNode& master, DeviceNode& slave, uint8_t addr, const Bytes& reply) {
     BT_RETURN_IF_ERROR(slave.I2cSlaveArm(addr, reply));
-    auto got = master.I2cMasterRead(addr, reply.size());
+    Result<Bytes> got = master.I2cMasterRead(addr, reply.size());
     if (!got.Ok()) return got.status;
     return ExpectEqual("master read", reply, got.value);
 }
@@ -191,10 +196,10 @@ Status TestRunner::I2cReadCheck(DeviceNode& master, DeviceNode& slave, uint8_t a
 Status TestRunner::I2cWriteReadCheck(DeviceNode& master, DeviceNode& slave, uint8_t addr, const Bytes& written,
                                      const Bytes& reply) {
     BT_RETURN_IF_ERROR(slave.I2cSlaveArm(addr, reply));
-    auto got = master.I2cMasterWriteRead(addr, written, reply.size());
+    Result<Bytes> got = master.I2cMasterWriteRead(addr, written, reply.size());
     if (!got.Ok()) return got.status;
     BT_RETURN_IF_ERROR(ExpectEqual("master read after repeated start", reply, got.value));
-    auto seen = slave.I2cSlaveFetch(opt_.timeoutMs);
+    Result<Bytes> seen = slave.I2cSlaveFetch(opt_.timeoutMs);
     if (!seen.Ok()) return seen.status;
     return ExpectEqual("slave received", written, seen.value);
 }
@@ -202,7 +207,7 @@ Status TestRunner::I2cWriteReadCheck(DeviceNode& master, DeviceNode& slave, uint
 Status TestRunner::Rs485Check(DeviceNode& tx, DeviceNode& rx, const Bytes& payload) {
     BT_RETURN_IF_ERROR(rx.Rs485RxArm());
     BT_RETURN_IF_ERROR(tx.Rs485Send(payload));
-    auto got = rx.Rs485RxFetch(opt_.timeoutMs);
+    Result<Bytes> got = rx.Rs485RxFetch(opt_.timeoutMs);
     if (!got.Ok()) return got.status;
     return ExpectEqual("receiver got", payload, got.value);
 }
@@ -211,7 +216,7 @@ Status TestRunner::Rs485EchoCheck(DeviceNode& tx, DeviceNode& echoer, const Byte
     BT_RETURN_IF_ERROR(echoer.Rs485Echo(true));
     BT_RETURN_IF_ERROR(tx.Rs485RxArm());  // armed before sending: the answer comes back immediately
     BT_RETURN_IF_ERROR(tx.Rs485Send(payload));
-    auto got = tx.Rs485RxFetch(opt_.timeoutMs);
+    Result<Bytes> got = tx.Rs485RxFetch(opt_.timeoutMs);
     if (!got.Ok()) return got.status;
     Status match = ExpectEqual("echoed (inverted) frame", InvertBits(payload), got.value);
     echoer.Rs485Echo(false);
@@ -228,7 +233,7 @@ void TestRunner::RunI2c(std::vector<TestResult>& out) {
     for (const I2cLink& link : links) {
         for (size_t i = 0; i < opt_.i2cSpeeds.size(); ++i) {
             const uint32_t speed = opt_.i2cSpeeds[i];
-            auto setSpeed = [&link, speed] {
+            const Setup setSpeed = [&link, speed] {
                 return FirstError({link.master.I2cSetSpeed(speed), link.slave.I2cSetSpeed(speed)});
             };
             const CaseId columns{"i2c", "", DirectionName(link.master, link.slave),
@@ -309,8 +314,12 @@ void TestRunner::AddI2cCasesOnce(CaseGroup& cases, const I2cLink& link) {
         Bytes payload = RandomPayload();
         Status status = master.I2cMasterWrite(addr, payload);
         if (status.Ok()) {
-            auto got = slave.I2cSlaveFetch(opt_.timeoutMs);
-            status = got.Ok() ? ExpectEqual("slave received", payload, got.value) : got.status;
+            Result<Bytes> got = slave.I2cSlaveFetch(opt_.timeoutMs);
+            if (got.Ok()) {
+                status = ExpectEqual("slave received", payload, got.value);
+            } else {
+                status = got.status;
+            }
         }
         if (!status.Ok()) needArm = true;  // RunCase resets the boards after a failure
         return status;
@@ -330,21 +339,18 @@ void TestRunner::AddRs485Cases(std::vector<TestResult>& out, const Rs485Link& li
     DeviceNode& tx = link.tx;
     DeviceNode& rx = link.rx;
     const std::string dir = DirectionName(tx, rx);
-    auto configBoth = [&](uint32_t baud, const std::string& format) {
-        return FirstError({tx.Rs485Config(baud, format), rx.Rs485Config(baud, format)});
-    };
 
     // ---- baud sweep
     for (uint32_t baud : opt_.rs485Bauds) {
         CaseGroup sweep(*this, out, {"rs485", "", dir, "@" + std::to_string(baud)}, tx, rx,
-                        [&, baud] { return configBoth(baud, proto::kRs485DefaultFormat); });
+                        [&, baud] { return Rs485ConfigBoth(tx, rx, baud, proto::kRs485DefaultFormat); });
         sweep.Add("send", opt_.iterations, [&](int) { return Rs485Check(tx, rx, RandomPayload()); });
     }
 
     // ---- everything else runs at opt_.rs485Baud
     const CaseId columns{"rs485", "", dir, "@" + std::to_string(opt_.rs485Baud)};
     CaseGroup cases(*this, out, columns, tx, rx,
-                    [&] { return configBoth(opt_.rs485Baud, proto::kRs485DefaultFormat); });
+                    [&] { return Rs485ConfigBoth(tx, rx, opt_.rs485Baud, proto::kRs485DefaultFormat); });
     CaseGroup casesWithOwnSetup(*this, out, columns, tx, rx);  // the line settings are what these cases test
 
     cases.AddForEach("length", opt_.rs485Lengths, [&](size_t len) {
@@ -356,7 +362,7 @@ void TestRunner::AddRs485Cases(std::vector<TestResult>& out, const Rs485Link& li
 
     casesWithOwnSetup.AddForEach("format", opt_.rs485Formats, [&](const std::string& format) {
         const std::string context = "format " + format;
-        BT_RETURN_IF_ERROR(Annotate(configBoth(opt_.rs485Baud, format), context));
+        BT_RETURN_IF_ERROR(Annotate(Rs485ConfigBoth(tx, rx, opt_.rs485Baud, format), context));
         return Annotate(Rs485Check(tx, rx, RandomPayload()), context);
     });
 
@@ -371,8 +377,11 @@ void TestRunner::AddRs485Cases(std::vector<TestResult>& out, const Rs485Link& li
         Bytes payload = RandomPayload();
         BT_RETURN_IF_ERROR(rx.Rs485RxArm());
         BT_RETURN_IF_ERROR(tx.Rs485Send(payload));
-        auto got = rx.Rs485RxFetch(opt_.timeoutMs);
-        if (!got.Ok()) return got.status.code == Err::Timeout ? Status::Success() : got.status;
+        Result<Bytes> got = rx.Rs485RxFetch(opt_.timeoutMs);
+        if (!got.Ok()) {
+            if (got.status.code == Err::Timeout) return Status::Success();  // nothing arrived: expected
+            return got.status;
+        }
         if (got.value == payload) {
             return Status::Fail(Err::Mismatch,
                                 "frame arrived intact although the baud rates differ (negative control)");
@@ -398,7 +407,7 @@ std::vector<TestResult> TestRunner::Run(const std::vector<Iface>& interfaces) {
     std::vector<TestResult> out;
 
     for (DeviceNode* board : {&arduino_, &dut_}) {
-        auto reply = board->Ping();
+        Result<std::string> reply = board->Ping();
         TestResult result = NewResult({"ping", "", board->Label(), ""});
         result.iterations = 1;
         if (reply.Ok()) {

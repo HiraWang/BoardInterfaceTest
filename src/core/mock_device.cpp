@@ -123,7 +123,8 @@ std::string MockDevice::Handle(const std::string& line) {
     // ---- I2C
     if (command == kI2cSpeed) {
         uint32_t hz;
-        return w.Number(1, hz) && hz > 0 ? OkReply() : ErrorReply(kBadArg);
+        if (!w.Number(1, hz) || hz == 0) return ErrorReply(kBadArg);
+        return OkReply();
     }
 
     if (command == kI2cSlaveArm) {
