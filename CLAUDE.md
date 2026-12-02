@@ -80,7 +80,12 @@
    - Qt 附帶的 CMake 3.30 不認得 VS 18，無法改用 Visual Studio generator 來省掉 vcvars。
    - `selftest` 兩個編譯器都要跑。同一個 `--seed` 在 g++ 與 MSVC 產生的隨機資料不同（`std::uniform_int_distribution` 實作不同），比對輸出時只能拿同一個編譯器的結果相比。
    - 重構這類「功能不變」的修改，要用修改前的版本另外 build 一份，比對 `selftest`、`--inject-fault` 與 `--verbose` 的輸出是否逐位元組相同。
-4. **回報原則**：回報驗證結果時，必須明確註明「僅於模擬板（Mock）驗證，尚未經真實硬體與時序測試」。
+4. **排版**：程式碼一律以 repo 的 `.clang-format`（與 MCUControllerCPP 共用）排版，結果必須和 VS Code 存檔時的自動格式化（`editor.formatOnSave` + cpptools）一致，否則使用者存檔就會產生無關的 diff。
+   - 修改 `.cpp` / `.h` 後，對改到的檔案**整檔**跑 clang-format，不要只格式化部分行，也不要為了保留手排風格而跳過。
+   - clang-format 不在 PATH 上，用 VS Code cpptools 附帶的版本（`%USERPROFILE%\.vscode\extensions\ms-vscode.cpptools-*-win32-x64\LLVM\bin\clang-format.exe`），或在 PowerShell 執行 `.\format-all.ps1`（格式化所有追蹤中的原始碼）。
+   - 檢查方式：`clang-format -style=file <file> | cmp - <file>` 沒有差異才算完成；純排版的 commit 要確認去掉空白後內容與前一版相同。
+   - 不要修改 `.clang-format` 來配合手排風格。
+5. **回報原則**：回報驗證結果時，必須明確註明「僅於模擬板（Mock）驗證，尚未經真實硬體與時序測試」。
 
 ## 6. 硬體與平台備忘
 - `SerialPort` 僅實作 Win32 API，非 Windows 平台呼叫 `Open()` 會回傳 `NotSupported`（僅能執行 `selftest` 與 `--mock`）。
