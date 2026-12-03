@@ -89,7 +89,7 @@ Arduino IDE 內附的 arduino-cli 位於 `%LOCALAPPDATA%\Programs\Arduino IDE\re
 boardtest send --port COMx --reset-delay 2000 PING
 ```
 
-應該回 `OK BT-DUE/0.1.0-basic`。接著依 `docs/OPEN_ITEMS.md` 第二節做基準驗證。
+應該回 `OK BT-DUE/0.1.0-basic`。接著依 `docs/OPEN_ITEMS.md` 第四節做基準驗證。
 
 ## DUE（SAM 核心 1.6.12）的已知限制
 
