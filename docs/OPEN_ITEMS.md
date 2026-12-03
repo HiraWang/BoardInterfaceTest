@@ -114,19 +114,29 @@ USB：未定義，報告顯示 SKIP。
 ## 五、PC 端其他待辦
 
 - Arduino 開 COM port 會觸發自動 reset，目前預設等待 2000 ms（`--reset-delay`），實際值待韌體開機時間確認。
-- DUE 的控制埠接哪一個尚未決定：**Programming port** 開埠時會 reset，需要 `--reset-delay`；**Native USB port** 一般開埠不會 reset（可用 `--reset-delay 0`），但韌體要改用 `SerialUSB`。
+- DUE 的控制埠：韌體目前使用 **Programming port**（`Serial`），開埠時會 reset，需要 `--reset-delay`。若改用 **Native USB port**，一般開埠不會 reset（可用 `--reset-delay 0`），但要把 `bt_due.ino` 的 `Serial` 改成 `SerialUSB`。
 - DUT 的控制埠若使用 ST-Link 虛擬 COM，開埠時 DTR 是否會影響 DUT 尚未確認；有影響時改用 `--no-dtr`。
 - GUI：之後在 `src/gui` 以 Qt 實作，直接重用 `bt_core`（`BT_BUILD_GUI=ON`）。
 - 目前序列埠只實作 Windows（Win32 API），其他平台僅能跑 `selftest` / `--mock`。
 - MSVC 14.29.30133 編譯已驗證（零警告，`selftest` 與 `--inject-fault` 結果正確）；VS Code + `CMakePresets.json` 的建置流程尚未實際跑過，第一次用時若有問題要回報。
 - Windows 序列埠只確認過能列出 COM port、開啟失敗時會正確回報錯誤；尚未接真實的 COM port 收發，第一次接上時若有問題要回報。
 
-## 六、韌體（尚未開始）
+## 六、韌體
 
-- Arduino DUE 測試韌體（UNO 暫不考慮）：尚未實作，需依 `docs/PROTOCOL.md` 實作指令處理。這是第二節「基準驗證」的前提，且不需要 DUT 規格，可先進行。
+說明與接線見 `firmware/README.md`。
+
+- 共用協定處理 `firmware/common`（`bt_cmd.c`）：第一輪完成，只用 PC 端的假硬體層測過指令解析與回覆格式。
+- Arduino DUE 測試韌體 `firmware/due/bt_due`（UNO 暫不考慮）：**第一輪（基本收發）完成，只做過編譯，尚未燒進板子測試**。
+  - 第一輪範圍（2026-12-03 確認）：`PING`、`RESET`、`I2C_SPEED`、`I2C_SLAVE_ARM`／`FETCH`、`I2C_MASTER_WRITE`／`READ`、`RS485_CONFIG`（只接受 8N1）、`RS485_RX_ARM`／`SEND`／`RX_FETCH`。
+  - 延後到第二輪：`I2C_MASTER_WRITE_READ`、`RS485_ECHO`、8N1 以外的 RS485 格式。因此第一輪跑 `boardtest run` 時，`i2c write-read`、`rs485 format`、`rs485 echo` 預期會 FAIL。
+  - 待實機確認：
+    - SAM 核心的 `Wire.endTransmission(false)` 不會做 repeated start（讀原始碼確認，參數被忽略）。第二輪的 `I2C_MASTER_WRITE_READ` 要改用 TWI internal address 或直接操作暫存器。
+    - 零長度寫入（`probe` 測項）改用 TWI 的 quick command 直接操作暫存器，因為 `Wire.endTransmission()` 沒有資料時仍會送 1 byte。
+    - DUE 當 I2C slave 時的行為（`onReceive`／`onRequest`），以及收到零長度寫入時是否會呼叫 `onReceive`。
+    - RS485 收發切換時序與 frame 結束判定（idle 10 個字元時間，最少 2 ms）。
   - 控制埠 baud 要與 PC 端 `--arduino-baud`（預設 115200）一致。
-  - `Wire` 緩衝區上限 32 bytes，I2C 長度不可超過（`--i2c-lengths`、`--max-len` 預設已是 32）。
-  - RS485 最長 frame 預設 255 bytes，但 DUE（SAM core）序列接收緩衝預設約 128 bytes（尚未查證），韌體要即時從緩衝讀出，否則長 frame 會掉資料。
+  - `Wire` 緩衝區上限 32 bytes，I2C 長度不可超過（`--i2c-lengths`、`--max-len` 預設已是 32），超過時韌體回 `ERR BAD_ARG`。
+  - DUE（SAM 核心）序列接收緩衝為 128 bytes（`SERIAL_BUFFER_SIZE`，已查證），韌體在主迴圈與等待 FETCH 時持續讀出，255 bytes 的 frame 不會因緩衝不足而掉資料（尚未實測）。
 - STM32（DUT）測試韌體：尚未實作，需等第一節的硬體規格確認（特別是 #7～#12）。初始化方式盡量沿用原 firmware 的 CubeMX 設定（若拿得到）或 ST 官方 HAL 範例。
   - PC 端與協定的 I2C 位址一律為 7-bit；STM32 HAL 的位址參數慣例是左移 1 bit（實際以所用 HAL 版本為準，尚未查證）。
 

@@ -41,7 +41,8 @@ inline constexpr const char* kNack = "NACK";
 inline constexpr const char* kTimeout = "TIMEOUT";
 inline constexpr const char* kBadCmd = "BAD_CMD";
 inline constexpr const char* kBadArg = "BAD_ARG";
-inline constexpr const char* kNoPeer = "NO_PEER";  // MockDevice only: no board on the other end of the bus
+inline constexpr const char* kHwError = "HW_ERROR";  // firmware: any other hardware failure (bus error, overflow)
+inline constexpr const char* kNoPeer = "NO_PEER";    // MockDevice only: no board on the other end of the bus
 }  // namespace errcode
 
 // --- argument formatting ----------------------------------------------------

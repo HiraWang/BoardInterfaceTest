@@ -17,6 +17,7 @@ src/core/   不依賴 Qt 的核心函式庫 bt_core（GUI 之後直接重用）
   mock_device.*           模擬板子，沒有硬體也能跑完整流程
 src/cli/main.cpp          命令列程式 boardtest
 docs/                     PROTOCOL.md（指令協定）、OPEN_ITEMS.md（待確認事項）
+firmware/                 板子端韌體：common/（共用協定處理）、due/（Arduino DUE），說明見 firmware/README.md
 ```
 
 ## 建置（VS Code）
@@ -136,5 +137,5 @@ boardtest shell --arduino COM5 --dut COM7 --verbose  # 手動一步一步排查
 - **尚未涵蓋**：資料 byte 中途 NACK、clock stretching、bus 卡死恢復、RS485 錯誤注入與多節點、USB，以及 DUT 上其他介面。詳見 `docs/OPEN_ITEMS.md`。
 - **尚未驗證**：以上測項全部只在模擬板上驗證過，真實板子還沒接過。Windows 序列埠只確認過能列出 COM port、開啟失敗時會正確回報錯誤，還沒接過真實的 COM port 收發。
 - **已驗證**：MSVC 14.29.30133 編譯零警告，`selftest` 與 `--inject-fault` 結果正確（透過 vcvars 加 Ninja 建置，VS Code + `CMakePresets.json` 的流程尚未實際跑過）。
-- **尚未存在**：Arduino DUE 與 STM32 的韌體，要照 `docs/PROTOCOL.md` 實作（UNO 暫不考慮）。
+- **韌體**：Arduino DUE 第一輪（基本收發）已完成，只做過編譯，尚未燒進板子測試；`i2c write-read`、`rs485 format`、`rs485 echo` 尚未支援，跑這一版時這三項預期會 FAIL（見 `firmware/README.md`）。STM32 韌體尚未開始（UNO 暫不考慮）。
 - **注意**：Arduino 的 `Wire` 緩衝區只有 32 bytes，I2C 長度清單預設最大只到 32。

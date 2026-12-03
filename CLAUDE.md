@@ -3,7 +3,7 @@
 ## 1. 專案概覽與溝通規範
 - **語言**：與使用者溝通、撰寫文件（`README.md`、`docs/`）一律使用**繁體中文**；程式碼與註解一律使用**英文**。
 - **目標**：PC 端 C++20 測試程式，透過序列埠控制 Arduino DUE 與 STM32 待測板（DUT）互為 master/slave，驗證 DUT 的 I2C、RS485、USB 介面。Arduino 以 DUE 為優先，UNO 暫不考慮。
-- **現況**：PC 端架構與測項已完成（僅通過 Mock 驗證）；Arduino/STM32 韌體、Windows 序列埠實機測試皆尚未完成。待確認事項見 `docs/OPEN_ITEMS.md`。
+- **現況**：PC 端架構與測項已完成（僅通過 Mock 驗證）；DUE 韌體第一輪（基本收發）已完成但只做過編譯；STM32 韌體、Windows 序列埠實機測試皆尚未完成。待確認事項見 `docs/OPEN_ITEMS.md`。
 
 ## 2. 嚴格禁區（Guardrails）
 - **禁止修改環境檔**：除非明確要求，否則絕不修改 `CMakePresets.json`、`.vscode/settings.json`（需與 `MCUControllerCPP` 專案保持一致）。
@@ -17,6 +17,7 @@
   - `src/core/`：`bt_core` 靜態庫，不依賴 Qt（未來 GUI 直接重用）。
   - `src/cli/`：命令列程式 `boardtest`。
   - `docs/`：`PROTOCOL.md`（指令協定）、`OPEN_ITEMS.md`（待確認事項）。
+  - `firmware/`：板子端韌體。`common/` 是共用協定處理（標準 C，Arduino library 格式 `bt_common`），各板子只實作 `bt_hw.h`；`due/bt_due/` 是 DUE sketch。指令與錯誤代碼拼寫要和 `protocol.h` 一致；修改協定時，`bt_cmd.c` 也要列入同步清單。編譯方式見 `firmware/README.md`（Arduino IDE 內附的 arduino-cli，FQBN `arduino:sam:arduino_due_x_dbg`，加 `--warnings all`，我們的檔案須零警告）。
 - **單向依賴鏈**：
   `main.cpp` → `TestRunner` / `DeviceNode` → `LineChannel` → `ITransport` ← `SerialPort` / `MockTransport`（含 `MockDevice`）
   - `DeviceNode`：唯一對外板子 API，上層不得直接操作 `LineChannel` 或指令字串。
@@ -42,7 +43,7 @@
 
 ## 4. 修改同步檢查清單（Checklist）
 修改特定功能時，**必須同步更新**以下所有對應檔案：
-- **修改協定或新增指令**：`protocol.h` → `device_node.h/.cpp` → `mock_device.cpp` → `docs/PROTOCOL.md`。
+- **修改協定或新增指令**：`protocol.h` → `device_node.h/.cpp` → `mock_device.cpp` → `docs/PROTOCOL.md` → `firmware/common/src/bt_cmd.c`（與各板子的 `bt_hw` 實作）→ `firmware/README.md`。
 - **新增或修改測項**：`protocol.h` → `device_node` → `mock_device.cpp` → `test_runner.cpp` → `main.cpp`（`MakeOptions()` 與 help 文字）→ `README.md`（測項表、預設參數表、「預設共 N 項」總數）→ `docs/OPEN_ITEMS.md`。
 - **更新 `docs/OPEN_ITEMS.md`**：此檔為待確認事項的唯一正本，不在 Claude Project 或其他地方維護副本；只需修改 repo 內這份。
 

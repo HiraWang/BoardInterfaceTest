@@ -9,6 +9,8 @@ PC 對 Arduino 與 DUT 各用一條序列埠，使用同一套文字協定。
 - `CODE`：`NACK`、`TIMEOUT`、`BAD_CMD`（不認得的指令）、`BAD_ARG`（參數缺少或超出範圍）等，PC 端只特別處理 `NACK`、`TIMEOUT`，其他代碼一律視為板子錯誤。
   - `NO_PEER` 只有模擬板（MockDevice）會回，代表匯流排另一端沒有板子，韌體不需要實作。
   - `BUSY` 是保留給韌體使用的代碼，PC 端目前沒有用到。
+  - `HW_ERROR`：韌體遇到 NACK、逾時以外的硬體錯誤（例如 I2C 匯流排錯誤、只讀到部分資料、RS485 frame 超過 255 bytes）。
+  - 指令合乎協定、但超出該板子的硬體能力時回 `BAD_ARG`（例如 DUE 的 I2C 單次最多 32 bytes、速率最高 400 kHz）。
 - PC 端的指令名稱與錯誤代碼統一定義在 `src/core/protocol.h`（`proto::cmd`、`proto::errcode`），韌體的拼寫以那裡為準。
 - 韌體應在收到 `RESET` 後回到乾淨狀態，並且每個指令都要有回覆（含錯誤），否則 PC 端會逾時。
 - 指令行最長可達約 520 字元（255 bytes 的資料以 hex 表示），韌體的接收緩衝要足夠，或收到字元就立刻處理。
