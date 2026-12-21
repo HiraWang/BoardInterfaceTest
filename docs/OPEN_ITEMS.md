@@ -57,7 +57,7 @@
 | 19 | `MPRLS_READ` 的 STATUS byte 是感測器原始 status 嗎？哪些值代表良品（感測器手冊的正常值為 0x40）？要不要列入判定 | 只顯示，不判定 |
 | 20 | `NPI_READ` 的 BRIDGE_ST 的意義與良品值 | 只顯示，不判定 |
 | 21 | `ADS1015_READ_CH` 的 RAW12 是 12-bit 的有號值嗎 | 以 int16 顯示，不判定 |
-| 22 | config 有沒有 schema 文件：各 `kind` 的必填欄位與意義、各 `kind` 對應哪個 SCMD、`enabled` 省略時的預設值、`bus_type`、`bus`、`ic` 的用途；`ADC_PWR` 的 `min` / `max` 是否以 V 為單位（POWER_STATUS 回應為 mV） | 依現有 config 推得各 `kind` 的欄位（見 `README.md`）；`kind` ↔ SCMD 由名稱與 `key` 推論（見 `PROTOCOL.md` 指令表最後一欄）；`ADC_PWR` 依 `unit: "V"` 把回應的 mV 除以 1000 再比對；`enabled` 省略視為 true；`bus_type`、`bus`、`ic` 不讀取 |
+| 22 | config 有沒有 schema 文件：各 `kind` 的必填欄位與意義、各 `kind` 對應哪個 SCMD、`enabled` 省略時的預設值、`bus_type`、`bus`、`ic` 的用途；`ADC_PWR` 的 `min` / `max` 是否以 V 為單位（POWER_STATUS 回應為 mV） | 依現有 config 推得各 `kind` 的欄位（見 `README.md`）；`kind` ↔ SCMD 由名稱與 `key` 推論（見 `PROTOCOL.md` 指令表最後一欄）；`ADC_PWR` 依 `unit: "V"` 把回應的 mV 除以 1000 再比對；`enabled` 省略視為 true；`bus_type`、`bus`、`ic` 只用於報告顯示 |
 
 ### D. 產線流程
 
@@ -70,7 +70,7 @@
 
 | # | 問題 | PC 端目前做法 |
 |---|------|---------------|
-| 25 | **QC 是否要涵蓋協定的全部 15 個指令？** 目前測項完全由 config 決定，只用到 10 個指令；`I2C_TRANSFER`（0x11）、`TEC_READ`（0x13）、`GPIO_READ`（0x15）、`I2C_SCAN`（0x17）、`I2C_PING`（0x18）沒有任何 config 項目使用。若要測，請說明每個指令要對哪些對象測（bus、晶片位址、暫存器、TEC 通道）、送什麼參數、回應什麼值才算 PASS，以及要在 config 用什麼 `kind` 與欄位描述 | 只測 config 列出的項目；這 5 個指令只能用 `boardtest send` 手動送出，不解析回應 |
+| 25 | **QC 是否要涵蓋協定的全部 15 個指令？** 目前測項完全由 config 決定，只用到 10 個指令；`I2C_TRANSFER`（0x11）、`TEC_READ`（0x13）、`GPIO_READ`（0x15）、`I2C_SCAN`（0x17）、`I2C_PING`（0x18）沒有任何 config 項目使用。若要測，請說明每個指令要對哪些對象測（bus、晶片位址、暫存器、TEC 通道）、送什麼參數、回應什麼值才算 PASS，以及要在 config 用什麼 `kind` 與欄位描述。另外，合作工程師提供的操作畫面範本中，IC 列有自己的結果（「I2C ACK OK」/「NACK / 無回應」），且 IC 判 FAIL 時底下的零件沒有測：是否要在測零件前先對每個 IC 送 `I2C_PING`，失敗就跳過該 IC 的零件 | 只測 config 列出的項目；報告的 IC 列結果由底下零件彙總，不另外測；這 5 個指令只能用 `boardtest send` 手動送出，不解析回應 |
 
 ## 三、待確認：請合作工程師核對 config
 

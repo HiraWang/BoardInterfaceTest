@@ -215,6 +215,8 @@ Status ParseDevice(const JsonValue& json, const std::string& path, Device& d) {
     if (!json.IsObject()) return ConfigError(path, "must be an object");
     Status s = GetString(json, path, "role", true, d.role);
     if (!s.Ok()) return s;
+    s = GetString(json, path, "ic", false, d.ic);
+    if (!s.Ok()) return s;
     s = GetByte(json, path, "bus_id", 0, 255, d.busId);
     if (!s.Ok()) return s;
     s = GetByte(json, path, "addr", 0x00, 0x7F, d.addr);
@@ -241,6 +243,10 @@ Status ParseDevice(const JsonValue& json, const std::string& path, Device& d) {
 Status ParseBoard(const JsonValue& json, const std::string& path, Board& b) {
     if (!json.IsObject()) return ConfigError(path, "must be an object");
     Status s = GetString(json, path, "board", true, b.name);
+    if (!s.Ok()) return s;
+    s = GetString(json, path, "bus_type", false, b.busType);
+    if (!s.Ok()) return s;
+    s = GetString(json, path, "bus", false, b.bus);
     if (!s.Ok()) return s;
     s = GetEnabled(json, path, b.enabled);
     if (!s.Ok()) return s;

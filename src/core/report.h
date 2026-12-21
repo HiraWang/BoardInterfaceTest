@@ -1,7 +1,8 @@
 #pragma once
 
-// Report of one QC run: one row per test item, in the order the items ran.
-// Saved twice with the same cells: CSV for programs, .xlsx with fitted column widths for people.
+// Report of one QC run, laid out as a tree: board -> device (IC) -> component, in config order.
+// Board and device rows sum up their components (any FAIL -> FAIL). Saved twice with the same rows:
+// CSV for programs, .xlsx with the result banner, colours, collapsible groups and fitted columns for people.
 
 #include <ctime>
 #include <string>
@@ -9,20 +10,23 @@
 
 #include "core/qc_runner.h"
 #include "core/status.h"
+#include "core/test_config.h"
 
 namespace bt {
 
 // "report_20261221_143005", from the local time the run started; add ".csv" / ".xlsx".
 std::string ReportBaseName(std::time_t startedAt);
 
-// The whole CSV report: UTF-8 with BOM (so Excel shows the Chinese text), CRLF line ends.
-std::string FormatCsvReport(const std::vector<ItemResult>& results);
+// `results` are those of QcRunner::Run() on `config`, one per component in config order.
 
-// The whole .xlsx report: each column as wide as its longest text.
-std::string FormatXlsxReport(const std::vector<ItemResult>& results);
+// The whole CSV report: UTF-8 with BOM (so Excel shows the Chinese text), CRLF line ends.
+std::string FormatCsvReport(const TestConfig& config, const std::vector<ItemResult>& results);
+
+// The whole .xlsx report.
+std::string FormatXlsxReport(const TestConfig& config, const std::vector<ItemResult>& results);
 
 // Write the report to `path`, creating the parent directories when needed.
-Status WriteCsvReport(const std::string& path, const std::vector<ItemResult>& results);
-Status WriteXlsxReport(const std::string& path, const std::vector<ItemResult>& results);
+Status WriteCsvReport(const std::string& path, const TestConfig& config, const std::vector<ItemResult>& results);
+Status WriteXlsxReport(const std::string& path, const TestConfig& config, const std::vector<ItemResult>& results);
 
 }  // namespace bt

@@ -87,17 +87,24 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 
 ### 測試報告
 
-`run` 與 `selftest`（含 `--inject-fault`）每次跑完都會把結果存成兩個檔案，內容相同：`<執行檔資料夾>/report/report_<YYYYMMDD>_<HHMMSS>.csv`（給程式讀取）與同名的 `.xlsx`（給人看，各欄欄寬依該欄最長的資料調整，中文字算兩個字元寬）。時間為該次測試開始的本機時間，`report/` 不存在時會自動建立，已列入 `.gitignore`。每個測項一列，依執行順序排列：
+`run` 與 `selftest`（含 `--inject-fault`）每次跑完都會把結果存成兩個檔案：`<執行檔資料夾>/report/report_<YYYYMMDD>_<HHMMSS>.csv`（給程式讀取）與同名的 `.xlsx`（給人看）。時間為該次測試開始的本機時間，`report/` 不存在時會自動建立，已列入 `.gitignore`。
 
-| 欄位 | 內容 |
-|---|---|
-| `board`、`device`、`component` | 測項名稱，與終端機報告相同 |
-| `kind` | config 的 `kind`，例如 `ADC_PWR` |
-| `result` | `PASS`、`FAIL`、`SKIP` |
-| `measured` | 讀到的數值與判定範圍 |
-| `detail` | 失敗或 SKIP 的原因 |
+版面依合作工程師提供的操作畫面範本，依 config 順序排成三層樹狀：板卡 → IC（device）→ 零件（component，即測項）。
 
-CSV 為 UTF-8（含 BOM，Excel 直接開啟中文不會亂碼）、CRLF 換行；含逗號或引號的欄位依 RFC 4180 加上引號。CSV 格式本身無法記錄欄寬，所以另存 `.xlsx`。寫檔失敗只在 stderr 顯示 warning，不影響退出碼。板子序號、操作員尚未記錄（見 `docs/OPEN_ITEMS.md` #24）。
+| 欄位 | 板卡列 | IC 列 | 零件列 |
+|---|---|---|---|
+| 板卡 / 角色 / 零件 | `board` | `role` | `name` |
+| 匯流排 | board 的 `bus` | board 的 `bus` | - |
+| IC / 類型 | board 的 `bus_type` | `ic` | `kind` |
+| Addr | - | `addr`（0x00 顯示 -） | - |
+| MUX | - | `mux_addr = 0x00` 顯示「直連」，否則如 `0x70 CH3` | - |
+| 結果 | 彙總 | 彙總 | `PASS`、`FAIL`、`SKIP` |
+| STM32 回傳數值 / 判定說明 | 彙總說明 | 彙總說明 | 讀到的數值與判定範圍；失敗或 SKIP 時以 `; ` 接上原因 |
+
+- 板卡與 IC 列的結果由底下的零件彙總：有任何 FAIL 就是 FAIL（「有不良項目」），否則有 PASS 就是 PASS（「全部通過」），全部 SKIP 時為 SKIP（「未測試」）。目前沒有對 IC 單獨做連線測試（見 `docs/OPEN_ITEMS.md` #25）。
+- `.xlsx`：最上方是整體結果的橫幅（PASS 綠底、FAIL 紅底，括號內為零件的通過 / 失敗數，有 SKIP 時一併列出），接著是標題列與欄位名稱（捲動時固定）；每列依結果著色（PASS 綠、FAIL 紅、SKIP 灰），名稱依層級縮排，IC 與零件列可用 Excel 左側的 +/- 收合；各欄欄寬依該欄最長的資料調整（中文字算兩個字元寬）。
+- CSV：與 `.xlsx` 表格相同的列與欄，最前面多一個「層級」欄（板卡、IC、零件），沒有橫幅、標題與顏色。UTF-8（含 BOM，Excel 直接開啟中文不會亂碼）、CRLF 換行，含逗號或引號的欄位依 RFC 4180 加上引號。
+- 數值與原因的文字與終端機相同（英文）。寫檔失敗只在 stderr 顯示 warning，不影響退出碼。板子序號、操作員尚未記錄（見 `docs/OPEN_ITEMS.md` #24）。
 
 ### 退出碼
 
@@ -105,7 +112,7 @@ CSV 為 UTF-8（含 BOM，Excel 直接開啟中文不會亂碼）、CRLF 換行�
 
 ## 測試 config
 
-結構為 `boards[] → devices[] → components[]`，**每個 component 是一個測項**，依檔案順序執行。`board` 或 `device` 的 `enabled` 為 `false` 時，底下的測項顯示 SKIP。device 提供 `bus_id`、`addr`、`mux_addr`、`mux_ch`（`mux_addr = 0x00` 表示不經過多工器）；數字可寫成 JSON 數字或字串（`"0x40"`）。`bus_type`、`bus`、`ic` 只是說明用，程式不讀取。config 有錯（缺欄位、超出範圍、未知 `kind`）時程式直接停止並指出位置。
+結構為 `boards[] → devices[] → components[]`，**每個 component 是一個測項**，依檔案順序執行。`board` 或 `device` 的 `enabled` 為 `false` 時，底下的測項顯示 SKIP。device 提供 `bus_id`、`addr`、`mux_addr`、`mux_ch`（`mux_addr = 0x00` 表示不經過多工器）；數字可寫成 JSON 數字或字串（`"0x40"`）。`bus_type`、`bus`（board）與 `ic`（device）只用於報告顯示，可省略。config 有錯（缺欄位、超出範圍、未知 `kind`）時程式直接停止並指出位置。
 
 ## 測項
 

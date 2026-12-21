@@ -337,8 +337,8 @@ int RunQc(MainBoard& board, const TestConfig& config, const QcRunner::Prompt& pr
     std::printf("RESULT: %s\n", fail == 0 ? "PASS" : "FAIL");
 
     const std::string reportBase = BesideExecutable(exeDir, std::string(kReportDir) + "/" + ReportBaseName(startedAt));
-    PrintReportSaved(reportBase + ".csv", WriteCsvReport(reportBase + ".csv", results));
-    PrintReportSaved(reportBase + ".xlsx", WriteXlsxReport(reportBase + ".xlsx", results));
+    PrintReportSaved(reportBase + ".csv", WriteCsvReport(reportBase + ".csv", config, results));
+    PrintReportSaved(reportBase + ".xlsx", WriteXlsxReport(reportBase + ".xlsx", config, results));
     return fail == 0 ? 0 : 1;
 }
 

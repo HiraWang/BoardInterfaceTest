@@ -29,7 +29,7 @@
 - 開 port 失敗時顯示錯誤訊息，不進入測試。
 
 ### 2. 測項清單
-- 載入 config 後依 `QcRunner::Items()` 列出全部測項，欄位：board、device、component、kind、量測值、結果。
+- 載入 config 後依 `QcRunner::Items()` 列出全部測項，版面依合作工程師提供的操作畫面範本：樹狀清單（板卡 → IC → 零件，可收合），欄位為「板卡 / 角色 / 零件、匯流排、IC / 類型、Addr、MUX、結果、STM32 回傳數值 / 判定說明」，與 `.xlsx` 報告相同（欄位來源與彙總規則見 `README.md` 的「測試報告」）。
 - board 或 device 停用（`enabled = false`）的測項事先標示為 SKIP。
 - 測試中即時更新每一列（`Logger` 每跑完一項呼叫一次），目前執行中的項目要有明顯標示。
 - 失敗的列以顏色區分，點選後顯示 `ItemResult::detail`（失敗原因、收到的原始資料）。
@@ -46,7 +46,7 @@
 - 對話框關閉或測試被停止時視為 NO（與 CLI 讀到 EOF 時相同），確保輸出會被關閉。
 
 ### 5. 結果與報告
-- 測試結束後顯示總結：通過 / 失敗 / SKIP 數量，以及整體 PASS / FAIL（大字、顏色區分）。
+- 測試結束後在畫面最上方顯示總結橫幅，與 `.xlsx` 報告相同：整體 PASS / FAIL（大字，綠底 / 紅底）與通過 / 失敗 / SKIP 數量。
 - 列出失敗項目清單，內容與 CLI 最後的失敗列表相同。
 - 報告存檔：與 CLI 相同，跑完呼叫 `WriteCsvReport()`、`WriteXlsxReport()`（`report.h`）存到執行檔旁的 `report/report_<日期>_<時間>.csv` / `.xlsx`；板子序號、操作員：依 #24 的結論。
 - 換板重測：結束後可直接再按「開始」測下一塊板，不必重新選 config 或重開 port。

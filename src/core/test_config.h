@@ -44,6 +44,7 @@ struct Component {
 
 struct Device {
     std::string role;
+    std::string ic;  // chip name, report only ("PCA9685")
     uint8_t busId = 0;
     uint8_t addr = 0;     // 7-bit
     uint8_t muxAddr = 0;  // 0x00: not behind a multiplexer
@@ -54,6 +55,8 @@ struct Device {
 
 struct Board {
     std::string name;
+    std::string busType;  // report only ("I2C", "INTERNAL")
+    std::string bus;      // report only ("I2C5", "MCU")
     bool enabled = true;
     std::vector<Device> devices;
 };
