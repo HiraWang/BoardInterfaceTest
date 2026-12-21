@@ -18,7 +18,7 @@ src/core/   不依賴 Qt 的核心函式庫 bt_core（之後的 Qt GUI 直接重
   mock_main_board.*       模擬主板，沒有硬體也能跑完整流程
 src/cli/main.cpp          命令列程式 boardtest
 config/                   測試 config（test_config_3boards.json，合作工程師提供）
-docs/                     PROTOCOL.md（通訊協定）、OPEN_ITEMS.md（待確認事項）
+docs/                     PROTOCOL.md（通訊協定）、OPEN_ITEMS.md（待確認事項）、GUI.md（GUI 需求）
 ```
 
 ## 建置（VS Code）
@@ -95,4 +95,4 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 
 - **尚未驗證**：全部測項只在模擬主板上驗證過，尚未接真實主板與時序。協定中多處由 PC 端暫定（特別是 LEN 的定義），見 `docs/OPEN_ITEMS.md` 第二節。
 - **已驗證**：g++（Qt MinGW 11.2）與 MSVC 14.29.30133 編譯零警告，`selftest` 與 `--inject-fault` 結果正確（透過 vcvars 加 Ninja 建置，VS Code + `CMakePresets.json` 的流程尚未實際跑過）。
-- **之後**：用 Qt 建 GUI，重用 `bt_core`。
+- **之後**：用 Qt 建 GUI，重用 `bt_core`；需求與開始的前提見 `docs/GUI.md`。
