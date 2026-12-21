@@ -32,6 +32,10 @@ add_library(bt_core STATIC
 	src/core/test_config.cpp
 	src/core/qc_runner.h
 	src/core/qc_runner.cpp
+	src/core/report.h
+	src/core/report.cpp
+	src/core/xlsx_writer.h
+	src/core/xlsx_writer.cpp
 	src/core/mock_main_board.h
 	src/core/mock_main_board.cpp)
 
@@ -51,6 +55,40 @@ add_executable(boardtest
 	src/cli/main.cpp)
 
 target_link_libraries(boardtest PRIVATE bt_core)
+
+# boardtest reads its default config from config/ beside the executable (reports go to report/ there),
+# so every build copies the repo's config/ next to it; edit the repo's copy, the one beside the exe is overwritten.
+add_custom_target(boardtest_config ALL
+	COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/config $<TARGET_FILE_DIR:boardtest>/config
+	COMMENT "Copying config/ next to boardtest")
+add_dependencies(boardtest_config boardtest)
+
+# ---------------------------------------------------------------------------
+# release folder for the QC vendor: cmake --install out/build/x64-release
+# -> out/install/x64-release (installDir of the preset): boardtest.exe, the MSVC runtime DLLs, config/
+# The runtime stays dynamic (/MD) because the Qt GUI must use it too; the DLLs ship beside the exe.
+# ---------------------------------------------------------------------------
+install(TARGETS boardtest RUNTIME DESTINATION .)
+install(DIRECTORY config/ DESTINATION config)
+
+# The DLLs come from the redist folder vcvars points to (VCToolsRedistDir, the newest one installed).
+# A newer runtime runs programs built with an older toolset, so 14.29 builds can use it.
+# InstallRequiredSystemLibraries is not used: CMake 3.30 does not know the VS 18 redist (VC145).
+if (MSVC)
+	if (CMAKE_SIZEOF_VOID_P EQUAL 8)
+		set(BT_REDIST_ARCH x64)
+	else()
+		set(BT_REDIST_ARCH x86)
+	endif()
+	file(TO_CMAKE_PATH "$ENV{VCToolsRedistDir}" BT_REDIST_DIR)
+	file(GLOB BT_RUNTIME_DLLS "${BT_REDIST_DIR}/${BT_REDIST_ARCH}/Microsoft.VC*.CRT/*.dll")
+	if (BT_RUNTIME_DLLS)
+		install(PROGRAMS ${BT_RUNTIME_DLLS} DESTINATION .)
+	else()
+		message(WARNING "MSVC runtime DLLs not found (VCToolsRedistDir='$ENV{VCToolsRedistDir}'): "
+			"the install folder will need the VC++ 2015-2022 redistributable")
+	endif()
+endif()
 
 # ---------------------------------------------------------------------------
 # GUI (later): same Qt setup as MCUControllerCPP

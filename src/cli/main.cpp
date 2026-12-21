@@ -3,11 +3,14 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <ctime>
+#include <filesystem>
 #include <iostream>
 #include <map>
 #include <memory>
 #include <set>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #ifdef _WIN32
@@ -25,6 +28,7 @@
 #include "core/mock_main_board.h"
 #include "core/protocol.h"
 #include "core/qc_runner.h"
+#include "core/report.h"
 #include "core/serial_port.h"
 #include "core/test_config.h"
 
@@ -33,8 +37,41 @@ using namespace bt;
 namespace {
 
 // Defaults, keep in sync with the help text and README.md.
-const char* const kDefaultConfigPath = "config/test_config_3boards.json";
-constexpr int kDefaultTimeoutMs = 1000;  // wait for one reply frame
+// The default config and the reports are beside boardtest.exe, wherever the command is run from.
+const char* const kDefaultConfigPath = "config/test_config_3boards.json";  // relative to the executable
+constexpr int kDefaultTimeoutMs = 1000;                                    // wait for one reply frame
+const char* const kReportDir = "report";  // relative to the executable: report_<date>_<time>.csv / .xlsx
+
+// Folder holding the running executable; falls back to the folder of argv[0].
+std::filesystem::path ExecutableDir(const char* argv0) {
+#ifdef _WIN32
+    std::wstring buffer(MAX_PATH, L'\0');
+    while (true) {
+        const DWORD length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+        if (length == 0) break;
+        if (length < buffer.size()) {
+            buffer.resize(length);
+            return std::filesystem::path(buffer).parent_path();
+        }
+        buffer.resize(buffer.size() * 2);  // path was truncated
+    }
+#else
+    std::error_code linkError;
+    const std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe", linkError);
+    if (linkError.value() == 0) return self.parent_path();
+#endif
+    std::error_code ec;
+    const std::filesystem::path fromArgv = std::filesystem::absolute(argv0, ec);
+    if (ec.value() != 0) return std::filesystem::current_path();
+    return fromArgv.parent_path();
+}
+
+// `relative` under the executable's folder, with native separators.
+std::string BesideExecutable(const std::filesystem::path& exeDir, const std::string& relative) {
+    std::filesystem::path full = exeDir / relative;
+    full.make_preferred();
+    return full.string();
+}
 
 // ---------------------------------------------------------------------------
 // argument parsing
@@ -44,6 +81,7 @@ struct Args {
     std::map<std::string, std::string> options;
     std::set<std::string> flags;
     std::string error;
+    std::filesystem::path exeDir;  // folder of boardtest.exe
 
     bool Flag(const std::string& name) const { return flags.count(name) != 0; }
     bool Has(const std::string& k) const { return options.count(k) != 0; }
@@ -99,7 +137,7 @@ void Usage() {
         "        (PAYLOAD is hex without spaces)\n"
         "\n"
         "options of run / send (the connection defaults come from uart_master in the config):\n"
-        "  --config FILE      test config (default config/test_config_3boards.json)\n"
+        "  --config FILE      test config (default config/test_config_3boards.json beside boardtest.exe)\n"
         "  --port COMx        override uart_master.port\n"
         "  --baud N           override uart_master.baudrate\n"
         "  --mod-id N  --mcu-id N   override uart_master.mod_id / mcu_id (slave address)\n"
@@ -107,6 +145,8 @@ void Usage() {
         "  --dtr  --rts       assert DTR / RTS after opening the port (default: both deasserted)\n"
         "  --mock             use the simulated main board instead of a COM port\n"
         "  --verbose          print every TX / RX frame\n"
+        "\n"
+        "run / selftest save report/report_<YYYYMMDD>_<HHMMSS>.csv and .xlsx beside boardtest.exe\n"
         "\n"
         "exit code: 0 all passed (SKIP included), 1 test failure, 2 usage / config / port error");
 }
@@ -181,7 +221,8 @@ std::unique_ptr<MainBoard> OpenBoard(const Connection& conn, bool useMock, const
 }
 
 bool LoadConfig(const Args& a, TestConfig& out) {
-    Result<TestConfig> config = LoadTestConfig(a.Get("--config", kDefaultConfigPath));
+    // An explicit --config is relative to the current directory, as usual on the command line.
+    Result<TestConfig> config = LoadTestConfig(a.Get("--config", BesideExecutable(a.exeDir, kDefaultConfigPath)));
     if (!config.Ok()) {
         std::fprintf(stderr, "error: %s\n", config.status.Describe().c_str());
         return false;
@@ -252,12 +293,23 @@ void PrintResult(const ItemResult& r, const ColumnWidths& w) {
     if (!r.detail.empty()) std::printf("       -> %s\n", r.detail.c_str());
 }
 
-int RunQc(MainBoard& board, const TestConfig& config, const QcRunner::Prompt& prompt, const std::string& link) {
+// A report that cannot be written is only a warning: the verdict printed before still holds.
+void PrintReportSaved(const std::string& path, const Status& saved) {
+    if (saved.Ok()) {
+        std::printf("report: %s\n", path.c_str());
+    } else {
+        std::fprintf(stderr, "warning: report not saved: %s\n", saved.Describe().c_str());
+    }
+}
+
+int RunQc(MainBoard& board, const TestConfig& config, const QcRunner::Prompt& prompt, const std::string& link,
+          const std::filesystem::path& exeDir) {
     std::printf("profile %s (schema %s), %s, slave address %s\n\n", config.profileName.c_str(),
                 config.schemaVersion.c_str(), link.c_str(), HexByte(board.SlaveAddr()).c_str());
 
     QcRunner runner(board, config, prompt);
     const ColumnWidths widths = MeasureColumns(runner.Items());
+    const std::time_t startedAt = std::time(nullptr);
     const std::vector<ItemResult> results = runner.Run([&widths](const ItemResult& r) { PrintResult(r, widths); });
 
     int pass = 0, fail = 0, skip = 0;
@@ -283,6 +335,10 @@ int RunQc(MainBoard& board, const TestConfig& config, const QcRunner::Prompt& pr
     }
     std::printf("\n%d passed, %d failed, %d skipped\n", pass, fail, skip);
     std::printf("RESULT: %s\n", fail == 0 ? "PASS" : "FAIL");
+
+    const std::string reportBase = BesideExecutable(exeDir, std::string(kReportDir) + "/" + ReportBaseName(startedAt));
+    PrintReportSaved(reportBase + ".csv", WriteCsvReport(reportBase + ".csv", results));
+    PrintReportSaved(reportBase + ".xlsx", WriteXlsxReport(reportBase + ".xlsx", results));
     return fail == 0 ? 0 : 1;
 }
 
@@ -310,7 +366,7 @@ int CmdRun(const Args& a) {
     const bool useMock = a.Flag("--mock");
     std::unique_ptr<MainBoard> board = OpenBoard(conn, useMock, config, false, a.Flag("--verbose"));
     if (board == nullptr) return 2;
-    return RunQc(*board, config, AskOperator, LinkText(conn, useMock));
+    return RunQc(*board, config, AskOperator, LinkText(conn, useMock), a.exeDir);
 }
 
 int CmdSelftest(const Args& a) {
@@ -320,7 +376,7 @@ int CmdSelftest(const Args& a) {
     if (!ResolveConnection(a, config, conn)) return 2;
     const bool injectFault = a.Flag("--inject-fault");
     std::unique_ptr<MainBoard> board = OpenBoard(conn, true, config, injectFault, a.Flag("--verbose"));
-    const int rc = RunQc(*board, config, MakeAutoOperator(injectFault), LinkText(conn, true));
+    const int rc = RunQc(*board, config, MakeAutoOperator(injectFault), LinkText(conn, true), a.exeDir);
     if (!injectFault) return rc;
 
     // With faults injected, the run is only correct if the runner reported failures.
@@ -372,6 +428,7 @@ int main(int argc, char** argv) {
     }
     const std::string cmd = argv[1];
     Args a = ParseArgs(argc, argv, 2);
+    a.exeDir = ExecutableDir(argv[0]);
     if (!a.error.empty()) {
         std::fprintf(stderr, "error: %s\n", a.error.c_str());
         return 2;

@@ -22,7 +22,7 @@
 ## 三、畫面與功能
 
 ### 1. 連線設定
-- 選擇 config 檔（預設 `config/test_config_3boards.json`），載入失敗時顯示 `LoadTestConfig` 回傳的錯誤訊息（含檔名與行號）。
+- 選擇 config 檔（預設為執行檔旁的 `config/test_config_3boards.json`），載入失敗時顯示 `LoadTestConfig` 回傳的錯誤訊息（含檔名與行號）。
 - COM port 下拉選單，內容來自 `SerialPort::ListPorts()`，提供「重新整理」按鈕。
 - baud、mod_id、mcu_id 預設帶入 config 的 `uart_master`，可以修改（對應 CLI 的 `--port`、`--baud`、`--mod-id`、`--mcu-id`）。
 - timeout、DTR / RTS：正確設定確認前（#9、#10）放在進階設定，預設值與 CLI 相同（1000 ms、兩者都不啟用）。
@@ -48,7 +48,7 @@
 ### 5. 結果與報告
 - 測試結束後顯示總結：通過 / 失敗 / SKIP 數量，以及整體 PASS / FAIL（大字、顏色區分）。
 - 列出失敗項目清單，內容與 CLI 最後的失敗列表相同。
-- 報告存檔、板子序號、操作員、時間：依 #24 的結論。
+- 報告存檔：與 CLI 相同，跑完呼叫 `WriteCsvReport()`、`WriteXlsxReport()`（`report.h`）存到執行檔旁的 `report/report_<日期>_<時間>.csv` / `.xlsx`；板子序號、操作員：依 #24 的結論。
 - 換板重測：結束後可直接再按「開始」測下一塊板，不必重新選 config 或重開 port。
 
 ### 6. 通訊紀錄（選配）

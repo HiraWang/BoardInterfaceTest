@@ -64,7 +64,7 @@
 | # | 問題 | PC 端目前做法 |
 |---|------|---------------|
 | 23 | 測項失敗時要繼續跑完還是立即停止 | 跑完全部再列出失敗項目 |
-| 24 | 測試報告要不要存檔（CSV / log）、要不要記錄板子序號、操作員、時間 | 只輸出到終端機 |
+| 24 | 測試報告要不要存檔（CSV / log）、要不要記錄板子序號、操作員、時間 | 每次 `run` / `selftest` 存一份 CSV 與 .xlsx（執行檔旁的 `report/report_<日期>_<時間>.csv` / `.xlsx`，欄位見 `README.md`）；序號、操作員未記錄 |
 
 ### E. 測試範圍
 
@@ -96,7 +96,7 @@ QC 軟體只照 config 填的值送出指令，這些問題不影響程式，但
 
 ## 五、PC 端進度與待辦
 
-- **已完成（僅於模擬主板驗證）**：封包編解碼與 CRC、config 載入與檢查、10 種 `kind` 的測項、人工確認提示、`run` / `selftest` / `send` / `ports` 指令。g++ 與 MSVC 14.29.30133 編譯零警告，`selftest` 與 `--inject-fault` 結果正確。
+- **已完成（僅於模擬主板驗證）**：封包編解碼與 CRC、config 載入與檢查、10 種 `kind` 的測項、人工確認提示、`run` / `selftest` / `send` / `ports` 指令、CSV 與 .xlsx 測試報告。g++ 與 MSVC 14.29.30133 編譯零警告，`selftest` 與 `--inject-fault` 結果正確。
 - **尚未驗證**：真實主板與時序。第二節的暫定做法確認後要回頭修改，特別是 #1 LEN 的定義與 #2 欄位型別。
-- **待辦**：Qt GUI（`src/gui`，`BT_BUILD_GUI=ON`，重用 `bt_core`）；依 #24 的答案決定報告存檔格式。
+- **待辦**：Qt GUI（`src/gui`，`BT_BUILD_GUI=ON`，重用 `bt_core`）；依 #24 的答案補上序號、操作員等報告欄位。
 - 序列埠只實作 Windows（Win32 API），其他平台只能跑 `selftest` 與 `--mock`。

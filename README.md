@@ -15,6 +15,8 @@ src/core/   不依賴 Qt 的核心函式庫 bt_core（之後的 Qt GUI 直接重
   json.*                  簡易 JSON 解析
   test_config.*           載入並檢查測試 config
   qc_runner.*             依 config 逐項測試、判定 PASS / FAIL / SKIP
+  report.*                測試結果輸出成 CSV 與 .xlsx 報告
+  xlsx_writer.*           最小的 .xlsx 輸出（不壓縮的 zip + XML），欄寬依資料長度調整
   mock_main_board.*       模擬主板，沒有硬體也能跑完整流程
 src/cli/main.cpp          命令列程式 boardtest
 config/                   測試 config（test_config_3boards.json，合作工程師提供）
@@ -23,11 +25,32 @@ docs/                     PROTOCOL.md（通訊協定）、OPEN_ITEMS.md（待確
 
 ## 建置（VS Code）
 
-用 VS Code 開啟此資料夾即可，`.vscode/settings.json` 與 `CMakePresets.json` 沿用 MCUControllerCPP 的設定（Ninja、MSVC 14.29.30133、x64-release）。Qt 在 `BT_BUILD_GUI=ON` 時才會被尋找，目前不需要。執行檔在 `out/build/x64-release/boardtest.exe`。
+用 VS Code 開啟此資料夾即可，`.vscode/settings.json` 與 `CMakePresets.json` 沿用 MCUControllerCPP 的設定（Ninja、MSVC 14.29.30133、x64-release）。Qt 在 `BT_BUILD_GUI=ON` 時才會被尋找，目前不需要。執行檔在 `out/build/x64-release/boardtest.exe`；每次 build 都會把專案的 `config/` 複製到執行檔旁邊（`out/build/x64-release/config/`），所以要改 config 請改專案根目錄那份，執行檔旁的會被覆蓋。
+
+## 釋出給 QC 廠商
+
+在 VS Code 以 x64-release 建置後，在專案根目錄執行：
+
+```
+cmake --install out/build/x64-release
+```
+
+會產生 `out/install/x64-release/`（preset 的 `installDir`），整個資料夾給廠商即可，不需要專案的其他檔案：
+
+```
+boardtest.exe
+msvcp140.dll、vcruntime140.dll、vcruntime140_1.dll 等 10 個 MSVC runtime DLL
+config/test_config_3boards.json
+```
+
+- runtime 維持動態連結（`/MD`，之後的 Qt GUI 也必須用 `/MD`），DLL 直接放在 exe 旁邊，廠商電腦不必安裝 VC++ Redistributable。DLL 取自 vcvars 指向的 redist 資料夾（`VCToolsRedistDir`，本機為 14.51）；較新的 runtime 可執行 14.29 編譯的程式。找不到時 CMake configure 會顯示 warning。
+- 廠商通常只需要改 `config/` 裡的 `uart_master.port`（每台電腦的 COM 編號不同），或執行時加 `--port COMx`。測項與判定範圍也在 config 裡，改了就會改變 QC 標準。
+- 報告寫在資料夾內的 `report/`，所以資料夾要放在可寫入的位置（不要放在 `C:\Program Files`）。
+- 出新版時若整包覆蓋，廠商改過的 config 會被蓋掉，要先保留。
 
 ## 使用方法
 
-在專案根目錄執行（預設 config 路徑是相對路徑 `config/test_config_3boards.json`）。
+預設 config 與報告都放在**執行檔所在的資料夾**，不管從哪個目錄執行都一樣：預設 config 是 `<執行檔資料夾>/config/test_config_3boards.json`，報告存到 `<執行檔資料夾>/report/`。`--config` 指定的路徑則和一般命令列一樣，相對於目前目錄。
 
 | 指令 | 用途 |
 |---|---|
@@ -53,7 +76,7 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 
 | 參數 | 預設 | 說明 |
 |---|---|---|
-| `--config FILE` | `config/test_config_3boards.json` | 測試 config |
+| `--config FILE` | 執行檔旁的 `config/test_config_3boards.json` | 測試 config |
 | `--port COMx` | `uart_master.port` | COM port |
 | `--baud N` | `uart_master.baudrate` | 921600 |
 | `--mod-id N`、`--mcu-id N` | `uart_master.mod_id`、`mcu_id` | 決定主板 slave 位址 |
@@ -61,6 +84,20 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 | `--dtr`、`--rts` | 不啟用 | 開 port 後啟用（assert）DTR / RTS；FT232RL 的 DTR# / RTS# 腳為低電位有效，啟用時腳位為低電位（主板 USB-UART 以這兩條線控制 bootloader，見 `docs/OPEN_ITEMS.md` #9、#10） |
 | `--mock` | 關 | 改用模擬主板 |
 | `--verbose` | 關 | 印出每一筆 TX / RX 封包（`send` 一律印出） |
+
+### 測試報告
+
+`run` 與 `selftest`（含 `--inject-fault`）每次跑完都會把結果存成兩個檔案，內容相同：`<執行檔資料夾>/report/report_<YYYYMMDD>_<HHMMSS>.csv`（給程式讀取）與同名的 `.xlsx`（給人看，各欄欄寬依該欄最長的資料調整，中文字算兩個字元寬）。時間為該次測試開始的本機時間，`report/` 不存在時會自動建立，已列入 `.gitignore`。每個測項一列，依執行順序排列：
+
+| 欄位 | 內容 |
+|---|---|
+| `board`、`device`、`component` | 測項名稱，與終端機報告相同 |
+| `kind` | config 的 `kind`，例如 `ADC_PWR` |
+| `result` | `PASS`、`FAIL`、`SKIP` |
+| `measured` | 讀到的數值與判定範圍 |
+| `detail` | 失敗或 SKIP 的原因 |
+
+CSV 為 UTF-8（含 BOM，Excel 直接開啟中文不會亂碼）、CRLF 換行；含逗號或引號的欄位依 RFC 4180 加上引號。CSV 格式本身無法記錄欄寬，所以另存 `.xlsx`。寫檔失敗只在 stderr 顯示 warning，不影響退出碼。板子序號、操作員尚未記錄（見 `docs/OPEN_ITEMS.md` #24）。
 
 ### 退出碼
 
