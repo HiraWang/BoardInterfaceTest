@@ -41,7 +41,7 @@ RX 6E 44 0F 10 00 00 00 5D CA 2E F4 13 92 0C E4 4A 38 01 04 0F
 
 ## 3. 欄位型別
 
-沿用原文件的 Python `struct` 記法（皆為 Big-Endian）：
+**（暫定）** 原文件只寫了 `Big-Endian (>)`，沒有定義 `(B)`、`(H)` 等記號。PC 端依 Python `struct` 的記法解讀（`>` 正是 `struct` 的 Big-Endian 記號），各指令標示的總長度都對得上，例如 GPIO_WRITE 的 `MASK(H) VAL(H)` 共 4B、POWER_STATUS 的 5 個 `(H)` 加 1 個 `(B)` 共 11B。待確認見 `OPEN_ITEMS.md` #2。
 
 | 記號 | 型別 | 大小 |
 |---|---|---|
@@ -73,7 +73,7 @@ RX 6E 44 0F 10 00 00 00 5D CA 2E F4 13 92 0C E4 4A 38 01 04 0F
 共同欄位：
 
 - `BUS`：主板的 I2C bus 編號（1、2、5，對應 J16 I2C1、J18 I2C2、J19 I2C5）。
-- `ADDR7`、`MUX_ADDR`：7-bit I2C 位址。`MUX_ADDR = 0x00` 表示晶片不在 TCA9548 多工器後面（PC 端的解讀，見 `OPEN_ITEMS.md`）。
+- `ADDR7`、`MUX_ADDR`：7-bit I2C 位址。`MUX_ADDR = 0x00` 表示晶片不在 TCA9548 多工器後面（PC 端的解讀，見 `OPEN_ITEMS.md` #17）。
 - `MUX_CH`：TCA9548 通道 0～7。
 - 「未使用」的指令可以用 `boardtest send <SCMD> [PAYLOAD]` 手動送出，PC 端不解析其內容。
 

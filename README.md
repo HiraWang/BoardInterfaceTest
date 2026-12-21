@@ -58,7 +58,7 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 | `--baud N` | `uart_master.baudrate` | 921600 |
 | `--mod-id N`、`--mcu-id N` | `uart_master.mod_id`、`mcu_id` | 決定主板 slave 位址 |
 | `--timeout MS` | 1000 | 每筆請求等待回覆的時間 |
-| `--dtr`、`--rts` | 不拉起 | 開 port 後拉起 DTR / RTS（主板 USB-UART 以這兩條線控制 bootloader，見 `docs/OPEN_ITEMS.md`） |
+| `--dtr`、`--rts` | 不拉起 | 開 port 後拉起 DTR / RTS（主板 USB-UART 以這兩條線控制 bootloader，見 `docs/OPEN_ITEMS.md` #9、#10） |
 | `--mock` | 關 | 改用模擬主板 |
 | `--verbose` | 關 | 印出每一筆 TX / RX 封包（`send` 一律印出） |
 
