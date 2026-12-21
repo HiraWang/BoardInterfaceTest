@@ -101,7 +101,7 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 | 結果 | 彙總 | 彙總 | `PASS`、`FAIL`、`SKIP` |
 | STM32 回傳數值 / 判定說明 | 彙總說明 | 彙總說明 | 讀到的數值與判定範圍；失敗或 SKIP 時以 `; ` 接上原因 |
 
-- 板卡與 IC 列的結果由底下的零件彙總：有任何 FAIL 就是 FAIL（「有不良項目」），否則有 PASS 就是 PASS（「全部通過」），全部 SKIP 時為 SKIP（「未測試」）。目前沒有對 IC 單獨做連線測試（見 `docs/OPEN_ITEMS.md` #25）。
+- 板卡與 IC 列的結果由底下的零件彙總：有任何 FAIL 就是 FAIL（「有不良項目」），否則有 PASS 就是 PASS（「全部通過」），全部 SKIP 時為 SKIP（「未測試」）。目前沒有對 IC 單獨做連線測試（見 `docs/OPEN_ITEMS.md` #26）。
 - `.xlsx`：最上方是整體結果的橫幅（PASS 綠底、FAIL 紅底，括號內為零件的通過 / 失敗數，有 SKIP 時一併列出），接著是標題列與欄位名稱（捲動時固定）；每列依結果著色（PASS 綠、FAIL 紅、SKIP 灰），名稱依層級縮排，IC 與零件列可用 Excel 左側的 +/- 收合；各欄欄寬依該欄最長的資料調整（中文字算兩個字元寬）。
 - CSV：與 `.xlsx` 表格相同的列與欄，最前面多一個「層級」欄（板卡、IC、零件），沒有橫幅、標題與顏色。UTF-8（含 BOM，Excel 直接開啟中文不會亂碼）、CRLF 換行，含逗號或引號的欄位依 RFC 4180 加上引號。
 - 數值與原因的文字與終端機相同（英文）。寫檔失敗只在 stderr 顯示 warning，不影響退出碼。板子序號、操作員尚未記錄（見 `docs/OPEN_ITEMS.md` #24）。
@@ -138,5 +138,5 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 ## 現況
 
 - **尚未驗證**：全部測項只在模擬主板上驗證過，尚未接真實主板與時序。協定中多處由 PC 端暫定（特別是 LEN 的定義），見 `docs/OPEN_ITEMS.md` 第二節。
-- **已驗證**：g++（Qt MinGW 11.2）與 MSVC 14.29.30133 編譯零警告，`selftest` 與 `--inject-fault` 結果正確（透過 vcvars 加 Ninja 建置，VS Code + `CMakePresets.json` 的流程尚未實際跑過）。
+- **已驗證**：g++（Qt MinGW 11.2）與 MSVC 14.29.30133 編譯零警告，`selftest` 與 `--inject-fault` 結果正確。VS Code（`CMakePresets.json` + `.vscode/settings.json`）與命令列（vcvars 加 Ninja）兩種建置方式都能正常建置與執行。
 - **之後**：用 Qt 建 GUI，重用 `bt_core`；需求與開始的前提見 `docs/GUI.md`。

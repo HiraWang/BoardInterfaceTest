@@ -31,7 +31,7 @@
 | 3 | CRC16 的計算範圍是否從 ADDR 到 CRC 前一個 byte | 是 | `frame.cpp` |
 | 4 | 回應是否一定帶回請求的 SEQ 與 SCMD；SEQ 的起始值與溢位規則有沒有要求 | 檢查兩者都要相同；SEQ 從 0 開始每次加 1 | `MainBoard::Transact()` |
 | 5 | STATUS 只有 `0x00`、`0x02` 兩種嗎？STATUS = ERR_HW 時是否還有 RESP_PAYLOAD（例如錯誤碼） | 非 OK 一律 FAIL，有 payload 就原樣印出 | `MainBoard::Call()` |
-| 6 | 帶 `OK(1/0)` 旗標的指令（`PCA9685_SET`、`MCP23017_SET`、`TCA9548_TEST`、`I2C_PING`）：晶片沒 ACK 時是回 STATUS_ERR_HW，還是 STATUS_OK 加 OK = 0？ | 兩種都判 FAIL | `QcRunner` |
+| 6 | **I2C 晶片沒 ACK 時的回應方式**（所有經過 I2C 的指令）：(1) 晶片或多工器（TCA9548）沒 ACK 時，是否**一律**回 STATUS_ERR_HW？會不會回 STATUS_OK，並附上預設值（如 0x00、0xFF）或上一次的資料？(2) 帶 `OK(1/0)` 旗標的指令（`PCA9685_SET`、`MCP23017_SET`、`TCA9548_TEST`、`I2C_PING`）：`OK = 0` 與 STATUS_ERR_HW 各在什麼情況下出現？晶片沒 ACK 時回哪一種？(3) STATUS_ERR_HW 時能不能分辨是多工器還是後面的晶片沒 ACK（與 #5 一併回答） | (1) 只要 STATUS_OK 就解析數值。`MCP_READ_GPB` 只顯示 GPB 值、不判定，若沒 ACK 卻回 STATUS_OK，會被判 PASS；其他量測項目只有在數值剛好落在範圍內時才會誤判。(2) STATUS_ERR_HW 與 OK = 0 都判 FAIL，只差在錯誤訊息；之後若用 `I2C_PING` 確認晶片是否存在（#26、#34），`ACK_OK = 0` 要顯示為「NACK / 無回應」，就必須能區分兩者。(3) 不區分，只印 STATUS 與原始 payload | `MainBoard::Call()`、`QcRunner` |
 | 7 | 主板收到位址不符、CRC 錯、LEN 錯、未知 SCMD 的封包時的行為（不回應或回錯誤） | 不回應就是逾時 FAIL | — |
 | 8 | 各指令最長回應時間（MPRLS、ADS1015 需要轉換時間）；連續兩筆請求之間需不需要間隔 | 每筆等 1000 ms（`--timeout`），收到回應後立刻送下一筆 | `--timeout` |
 
@@ -65,12 +65,13 @@
 |---|------|---------------|
 | 23 | 測項失敗時要繼續跑完還是立即停止 | 跑完全部再列出失敗項目 |
 | 24 | 測試報告要不要存檔（CSV / log）、要不要記錄板子序號、操作員、時間 | 每次 `run` / `selftest` 存一份 CSV 與 .xlsx（執行檔旁的 `report/report_<日期>_<時間>.csv` / `.xlsx`，欄位見 `README.md`）；序號、操作員未記錄 |
+| 25 | **產線 PC 的作業系統**：產線測試用的電腦是 Windows 嗎？版本（Windows 10 / 11、是否 LTSC）、64 位元？有沒有可能改用 Linux 工控機或 Raspberry Pi 當治具？能不能安裝 FTDI 驅動與執行環境（需不需要系統管理員權限） | 只支援 Windows（`SerialPort` 用 Win32 API）；其他平台要另外實作 `SerialPort`，其餘程式不必改 |
 
 ### E. 測試範圍
 
 | # | 問題 | PC 端目前做法 |
 |---|------|---------------|
-| 25 | **QC 是否要涵蓋協定的全部 15 個指令？** 目前測項完全由 config 決定，只用到 10 個指令；`I2C_TRANSFER`（0x11）、`TEC_READ`（0x13）、`GPIO_READ`（0x15）、`I2C_SCAN`（0x17）、`I2C_PING`（0x18）沒有任何 config 項目使用。若要測，請說明每個指令要對哪些對象測（bus、晶片位址、暫存器、TEC 通道）、送什麼參數、回應什麼值才算 PASS，以及要在 config 用什麼 `kind` 與欄位描述。另外，合作工程師提供的操作畫面範本中，IC 列有自己的結果（「I2C ACK OK」/「NACK / 無回應」），且 IC 判 FAIL 時底下的零件沒有測：是否要在測零件前先對每個 IC 送 `I2C_PING`，失敗就跳過該 IC 的零件 | 只測 config 列出的項目；報告的 IC 列結果由底下零件彙總，不另外測；這 5 個指令只能用 `boardtest send` 手動送出，不解析回應 |
+| 26 | **QC 是否要涵蓋協定的全部 15 個指令？** 目前測項完全由 config 決定，只用到 10 個指令；`I2C_TRANSFER`（0x11）、`TEC_READ`（0x13）、`GPIO_READ`（0x15）、`I2C_SCAN`（0x17）、`I2C_PING`（0x18）沒有任何 config 項目使用。若要測，請說明每個指令要對哪些對象測（bus、晶片位址、暫存器、TEC 通道）、送什麼參數、回應什麼值才算 PASS，以及要在 config 用什麼 `kind` 與欄位描述。另外，合作工程師提供的操作畫面範本中，IC 列有自己的結果（「I2C ACK OK」/「NACK / 無回應」），且 IC 判 FAIL 時底下的零件沒有測：是否要在測零件前先對每個 IC 送 `I2C_PING`，失敗就跳過該 IC 的零件 | 只測 config 列出的項目；報告的 IC 列結果由底下零件彙總，不另外測；這 5 個指令只能用 `boardtest send` 手動送出，不解析回應 |
 
 ## 三、待確認：請合作工程師核對 config
 
@@ -78,21 +79,20 @@ QC 軟體只照 config 填的值送出指令，這些問題不影響程式，但
 
 | # | 問題 |
 |---|------|
-| 26 | **DB_LED 的多工器通道與規格書不一致**：規格書寫 MPR 壓力感測器在通道 0 與 5、SHT41 在通道 3；config 是 MPRLS_2 在通道 3、SHT41 在通道 5。以哪個為準？ |
-| 27 | **主板 `GPIO_WRITE` / `GPIO_READ` 的 bit 對照表**：config 只從 component 名稱看得出 bit 0 = `LED_R (J11)`、2 = `LED_G (J11)`、5 = `E_LOCK (J15)`、12 = `FAN_1 (GPO3)`，請確認是否正確；J11 的黃燈與蜂鳴器、LS1 板載蜂鳴器、PWR_EN 各在哪個 bit |
-| 28 | DB_LED PCA9685 的通道對照：規格書只寫 H0～H7 是 LED；config 的 PUMP_24V（CH8）、PUMP_A（CH15）、FAN_B（CH14）對應哪個接頭？FAN_B 的提示寫「FAN/PUMP_B (J20)」，但規格書 FANA / FANB 在 J21、PUMPA / PUMPB 在 J20 |
-| 29 | `LIMIT_SW_GPB (J40~47)`（`MCP_READ_GPB`，讀 DB_LED 8 路限位開關的狀態）沒有期望值，目前讀得到就 PASS，只能證明 MCP23017 有回應、抓不到某一路輸入壞掉。產線是否要用治具給固定的開關狀態並比對期望值 |
-| 30 | DB_P_M_S 的 `ADS1015_CH` 範圍 0～3300 mV 幾乎一定通過。規格書說閥門輸出經 9.1k / 2.4k 分壓（12V → 約 2.5V），建議改成「閥門 OFF 時約 2.5V、ON 時接近 0V」並與 `SOL_VALVE_x` 的開關連動判定，是否採用？採用的話要定義新的 `kind` 或欄位，PC 端要配合修改 |
-| 31 | `MPRLS` 範圍 10～20 psi 是以「不加壓、量大氣壓（約 14.7 psi）」為前提嗎？SHT41、NPI 的範圍是否已是產線條件 |
-| 32 | 未列入 config 的零件是否刻意不測：DB_LED 的 LED CH5～CH7（對位光、相機補光、預留）、PUMP_B、FAN_A、VALVE_4～7；DB_P_M_S 的 GPOUT0～3；主板的 ORIN 19V（`ORIN_V`、`ORIN_OK`）、TEC 四組（`TEC_READ`）、`GPIO_READ` 的輸入、I2C5 上的 EEPROM（CAT24C04）（`TEC_READ`、`GPIO_READ` 與 #25 一併回答） |
-| 33 | 要不要用 `I2C_PING` 或 `I2C_SCAN` 先確認每顆晶片都有 ACK，再做功能測試（需要的話要定義對應的 `kind`；與 #25 一併回答） |
+| 27 | **DB_LED 的多工器通道與規格書不一致**：規格書寫 MPR 壓力感測器在通道 0 與 5、SHT41 在通道 3；config 是 MPRLS_2 在通道 3、SHT41 在通道 5。以哪個為準？ |
+| 28 | **主板 `GPIO_WRITE` / `GPIO_READ` 的 bit 對照表**：config 只從 component 名稱看得出 bit 0 = `LED_R (J11)`、2 = `LED_G (J11)`、5 = `E_LOCK (J15)`、12 = `FAN_1 (GPO3)`，請確認是否正確；J11 的黃燈與蜂鳴器、LS1 板載蜂鳴器、PWR_EN 各在哪個 bit |
+| 29 | DB_LED PCA9685 的通道對照：規格書只寫 H0～H7 是 LED；config 的 PUMP_24V（CH8）、PUMP_A（CH15）、FAN_B（CH14）對應哪個接頭？FAN_B 的提示寫「FAN/PUMP_B (J20)」，但規格書 FANA / FANB 在 J21、PUMPA / PUMPB 在 J20 |
+| 30 | `LIMIT_SW_GPB (J40~47)`（`MCP_READ_GPB`，讀 DB_LED 8 路限位開關的狀態）沒有期望值，目前讀得到就 PASS，只能證明 MCP23017 有回應、抓不到某一路輸入壞掉。產線是否要用治具給固定的開關狀態並比對期望值 |
+| 31 | DB_P_M_S 的 `ADS1015_CH` 範圍 0～3300 mV 幾乎一定通過。規格書說閥門輸出經 9.1k / 2.4k 分壓（12V → 約 2.5V），建議改成「閥門 OFF 時約 2.5V、ON 時接近 0V」並與 `SOL_VALVE_x` 的開關連動判定，是否採用？採用的話要定義新的 `kind` 或欄位，PC 端要配合修改 |
+| 32 | `MPRLS` 範圍 10～20 psi 是以「不加壓、量大氣壓（約 14.7 psi）」為前提嗎？SHT41、NPI 的範圍是否已是產線條件 |
+| 33 | 未列入 config 的零件是否刻意不測：DB_LED 的 LED CH5～CH7（對位光、相機補光、預留）、PUMP_B、FAN_A、VALVE_4～7；DB_P_M_S 的 GPOUT0～3；主板的 ORIN 19V（`ORIN_V`、`ORIN_OK`）、TEC 四組（`TEC_READ`）、`GPIO_READ` 的輸入、I2C5 上的 EEPROM（CAT24C04）（`TEC_READ`、`GPIO_READ` 與 #26 一併回答） |
+| 34 | 要不要用 `I2C_PING` 或 `I2C_SCAN` 先確認每顆晶片都有 ACK，再做功能測試（需要的話要定義對應的 `kind`；與 #26 一併回答） |
 
 ## 四、待確認：上機實測項目（自行確認）
 
 - Windows 序列埠只確認過能列出 COM port、開啟失敗時會正確回報錯誤，還沒接過真實 COM port 收發；921600 bps 需確認 USB-UART 驅動支援。
 - 主控台輸出已切到 UTF-8（config 的提示是中文），需在實際使用的終端機（cmd、PowerShell、Windows Terminal）確認中文顯示正常。
 - 預設逾時 1000 ms 是否合適（見 #8）。
-- VS Code + `CMakePresets.json` 的建置流程尚未實際跑過。
 
 ## 五、PC 端進度與待辦
 
