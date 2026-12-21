@@ -57,7 +57,7 @@
 | 19 | `MPRLS_READ` 的 STATUS byte 是感測器原始 status 嗎？哪些值代表良品（感測器手冊的正常值為 0x40）？要不要列入判定 | 只顯示，不判定 |
 | 20 | `NPI_READ` 的 BRIDGE_ST 的意義與良品值 | 只顯示，不判定 |
 | 21 | `ADS1015_READ_CH` 的 RAW12 是 12-bit 的有號值嗎 | 以 int16 顯示，不判定 |
-| 22 | config 有沒有 schema 文件：各 `kind` 的必填欄位與意義、`enabled` 省略時的預設值、`bus_type`、`bus`、`ic` 的用途 | 依現有 config 推得各 `kind` 的欄位（見 `README.md`）；`enabled` 省略視為 true；`bus_type`、`bus`、`ic` 不讀取 |
+| 22 | config 有沒有 schema 文件：各 `kind` 的必填欄位與意義、各 `kind` 對應哪個 SCMD、`enabled` 省略時的預設值、`bus_type`、`bus`、`ic` 的用途；`ADC_PWR` 的 `min` / `max` 是否以 V 為單位（POWER_STATUS 回應為 mV） | 依現有 config 推得各 `kind` 的欄位（見 `README.md`）；`kind` ↔ SCMD 由名稱與 `key` 推論（見 `PROTOCOL.md` 指令表最後一欄）；`ADC_PWR` 依 `unit: "V"` 把回應的 mV 除以 1000 再比對；`enabled` 省略視為 true；`bus_type`、`bus`、`ic` 不讀取 |
 
 ### D. 產線流程
 
@@ -66,20 +66,26 @@
 | 23 | 測項失敗時要繼續跑完還是立即停止 | 跑完全部再列出失敗項目 |
 | 24 | 測試報告要不要存檔（CSV / log）、要不要記錄板子序號、操作員、時間 | 只輸出到終端機 |
 
+### E. 測試範圍
+
+| # | 問題 | PC 端目前做法 |
+|---|------|---------------|
+| 25 | **QC 是否要涵蓋協定的全部 15 個指令？** 目前測項完全由 config 決定，只用到 10 個指令；`I2C_TRANSFER`（0x11）、`TEC_READ`（0x13）、`GPIO_READ`（0x15）、`I2C_SCAN`（0x17）、`I2C_PING`（0x18）沒有任何 config 項目使用。若要測，請說明每個指令要對哪些對象測（bus、晶片位址、暫存器、TEC 通道）、送什麼參數、回應什麼值才算 PASS，以及要在 config 用什麼 `kind` 與欄位描述 | 只測 config 列出的項目；這 5 個指令只能用 `boardtest send` 手動送出，不解析回應 |
+
 ## 三、待確認：請合作工程師核對 config
 
 QC 軟體只照 config 填的值送出指令，這些問題不影響程式，但 config 若有誤，好的板子會被判 FAIL（看起來像軟體問題），或壞的板子會被判 PASS。
 
 | # | 問題 |
 |---|------|
-| 25 | **DB_LED 的多工器通道與規格書不一致**：規格書寫 MPR 壓力感測器在通道 0 與 5、SHT41 在通道 3；config 是 MPRLS_2 在通道 3、SHT41 在通道 5。以哪個為準？ |
-| 26 | **主板 `GPIO_WRITE` / `GPIO_READ` 的 bit 對照表**：config 只從 component 名稱看得出 bit 0 = `LED_R (J11)`、2 = `LED_G (J11)`、5 = `E_LOCK (J15)`、12 = `FAN_1 (GPO3)`，請確認是否正確；J11 的黃燈與蜂鳴器、LS1 板載蜂鳴器、PWR_EN 各在哪個 bit |
-| 27 | DB_LED PCA9685 的通道對照：規格書只寫 H0～H7 是 LED；config 的 PUMP_24V（CH8）、PUMP_A（CH15）、FAN_B（CH14）對應哪個接頭？FAN_B 的提示寫「FAN/PUMP_B (J20)」，但規格書 FANA / FANB 在 J21、PUMPA / PUMPB 在 J20 |
-| 28 | `LIMIT_SW_GPB (J40~47)`（`MCP_READ_GPB`，讀 DB_LED 8 路限位開關的狀態）沒有期望值，目前讀得到就 PASS，只能證明 MCP23017 有回應、抓不到某一路輸入壞掉。產線是否要用治具給固定的開關狀態並比對期望值 |
-| 29 | DB_P_M_S 的 `ADS1015_CH` 範圍 0～3300 mV 幾乎一定通過。規格書說閥門輸出經 9.1k / 2.4k 分壓（12V → 約 2.5V），建議改成「閥門 OFF 時約 2.5V、ON 時接近 0V」並與 `SOL_VALVE_x` 的開關連動判定，是否採用？採用的話要定義新的 `kind` 或欄位，PC 端要配合修改 |
-| 30 | `MPRLS` 範圍 10～20 psi 是以「不加壓、量大氣壓（約 14.7 psi）」為前提嗎？SHT41、NPI 的範圍是否已是產線條件 |
-| 31 | 未列入 config 的零件是否刻意不測：DB_LED 的 LED CH5～CH7（對位光、相機補光、預留）、PUMP_B、FAN_A、VALVE_4～7；DB_P_M_S 的 GPOUT0～3；主板的 ORIN 19V（`ORIN_V`、`ORIN_OK`）、TEC 四組（`TEC_READ`）、`GPIO_READ` 的輸入、I2C5 上的 EEPROM（CAT24C04） |
-| 32 | 要不要用 `I2C_PING` 或 `I2C_SCAN` 先確認每顆晶片都有 ACK，再做功能測試（需要的話要定義對應的 `kind`） |
+| 26 | **DB_LED 的多工器通道與規格書不一致**：規格書寫 MPR 壓力感測器在通道 0 與 5、SHT41 在通道 3；config 是 MPRLS_2 在通道 3、SHT41 在通道 5。以哪個為準？ |
+| 27 | **主板 `GPIO_WRITE` / `GPIO_READ` 的 bit 對照表**：config 只從 component 名稱看得出 bit 0 = `LED_R (J11)`、2 = `LED_G (J11)`、5 = `E_LOCK (J15)`、12 = `FAN_1 (GPO3)`，請確認是否正確；J11 的黃燈與蜂鳴器、LS1 板載蜂鳴器、PWR_EN 各在哪個 bit |
+| 28 | DB_LED PCA9685 的通道對照：規格書只寫 H0～H7 是 LED；config 的 PUMP_24V（CH8）、PUMP_A（CH15）、FAN_B（CH14）對應哪個接頭？FAN_B 的提示寫「FAN/PUMP_B (J20)」，但規格書 FANA / FANB 在 J21、PUMPA / PUMPB 在 J20 |
+| 29 | `LIMIT_SW_GPB (J40~47)`（`MCP_READ_GPB`，讀 DB_LED 8 路限位開關的狀態）沒有期望值，目前讀得到就 PASS，只能證明 MCP23017 有回應、抓不到某一路輸入壞掉。產線是否要用治具給固定的開關狀態並比對期望值 |
+| 30 | DB_P_M_S 的 `ADS1015_CH` 範圍 0～3300 mV 幾乎一定通過。規格書說閥門輸出經 9.1k / 2.4k 分壓（12V → 約 2.5V），建議改成「閥門 OFF 時約 2.5V、ON 時接近 0V」並與 `SOL_VALVE_x` 的開關連動判定，是否採用？採用的話要定義新的 `kind` 或欄位，PC 端要配合修改 |
+| 31 | `MPRLS` 範圍 10～20 psi 是以「不加壓、量大氣壓（約 14.7 psi）」為前提嗎？SHT41、NPI 的範圍是否已是產線條件 |
+| 32 | 未列入 config 的零件是否刻意不測：DB_LED 的 LED CH5～CH7（對位光、相機補光、預留）、PUMP_B、FAN_A、VALVE_4～7；DB_P_M_S 的 GPOUT0～3；主板的 ORIN 19V（`ORIN_V`、`ORIN_OK`）、TEC 四組（`TEC_READ`）、`GPIO_READ` 的輸入、I2C5 上的 EEPROM（CAT24C04）（`TEC_READ`、`GPIO_READ` 與 #25 一併回答） |
+| 33 | 要不要用 `I2C_PING` 或 `I2C_SCAN` 先確認每顆晶片都有 ACK，再做功能測試（需要的話要定義對應的 `kind`；與 #25 一併回答） |
 
 ## 四、待確認：上機實測項目（自行確認）
 
