@@ -18,7 +18,7 @@ src/core/   不依賴 Qt 的核心函式庫 bt_core（之後的 Qt GUI 直接重
   mock_main_board.*       模擬主板，沒有硬體也能跑完整流程
 src/cli/main.cpp          命令列程式 boardtest
 config/                   測試 config（test_config_3boards.json，合作工程師提供）
-docs/                     PROTOCOL.md（通訊協定）、OPEN_ITEMS.md（待確認事項）、GUI.md（GUI 需求）
+docs/                     PROTOCOL.md（通訊協定）、OPEN_ITEMS.md（待確認事項）、GUI.md（GUI 需求）、FLOW.md（呼叫流程：命令列到封包）
 ```
 
 ## 建置（VS Code）

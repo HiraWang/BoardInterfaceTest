@@ -18,7 +18,7 @@
   - `src/core/`：`bt_core` 靜態庫，不依賴 Qt（未來 GUI 直接重用）。
   - `src/cli/`：命令列程式 `boardtest`。
   - `config/`：測試 config（合作工程師提供，修改前要先確認）。
-  - `docs/`：`PROTOCOL.md`（通訊協定）、`OPEN_ITEMS.md`（待確認事項）、`GUI.md`（GUI 需求，CLI 功能確認後再實作）。
+  - `docs/`：`PROTOCOL.md`（通訊協定）、`OPEN_ITEMS.md`（待確認事項）、`GUI.md`（GUI 需求，CLI 功能確認後再實作）、`FLOW.md`（以第一個測項為例，說明命令列到封包、回覆解析與判定的呼叫流程）。
 - **單向依賴鏈**：
   `main.cpp` → `QcRunner` → `MainBoard` → `frame` / `protocol` → `ITransport` ← `SerialPort` / `MockTransport`（含 `MockMainBoard`）；`QcRunner` 另讀 `TestConfig`（`test_config` → `json`）。
   - `MainBoard`：唯一對主板的 API，一次呼叫 = 一筆請求與回應；上層不得自己組封包。
