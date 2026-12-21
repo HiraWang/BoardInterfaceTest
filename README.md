@@ -1,141 +1,98 @@
 # BoardInterfaceTest
 
-PC 端測試程式：透過序列埠分別對 Arduino DUE（測試板）與待測 STM32 板（DUT）下指令，讓兩者互為 master / slave，
-驗證 I2C、RS485（USB 待定）收發是否正確。C++20，CMake + Ninja + MSVC，環境與 MCUControllerCPP 相同。
+PC 端 QC 測試程式：依測試 config（JSON）透過序列埠對主板 MB_MCU_V2.2 下指令，檢測主板與子板 DB_LED_DRIVER_V3.0、DB_MCU_P_M_S_V3.0 的電源與零件。通訊協定為合作工程師提供的 IQC 協定（FUNC 0x44，見 `docs/PROTOCOL.md`）；硬體與主板韌體由合作工程師負責。C++20，CMake + Ninja + MSVC，環境與 MCUControllerCPP 相同。
 
 ## 結構
 
 ```
-src/core/   不依賴 Qt 的核心函式庫 bt_core（GUI 之後直接重用）
+src/core/   不依賴 Qt 的核心函式庫 bt_core（之後的 Qt GUI 直接重用）
   status.h / hex.*        錯誤型別、hex 工具
   transport.h             ITransport：位元組通道
   serial_port.*           Win32 序列埠（ITransport 實作）
-  line_channel.*          一行指令 / 一行回覆
-  protocol.h              指令字串（唯一定義處，韌體需對照）
-  device_node.*           單一板子的 API：I2cMasterWrite()、Rs485Send() ...
-  test_runner.*           雙向測試流程、隨機 payload、統計
-  mock_device.*           模擬板子，沒有硬體也能跑完整流程
+  protocol.*              指令代碼、狀態碼、回覆長度、slave 位址公式（唯一定義處）
+  frame.*                 封包編解碼、Modbus CRC16
+  main_board.*            主板 API：ReadPowerStatus()、Pca9685Set() ...，一次呼叫 = 一筆請求與回應
+  json.*                  簡易 JSON 解析
+  test_config.*           載入並檢查測試 config
+  qc_runner.*             依 config 逐項測試、判定 PASS / FAIL / SKIP
+  mock_main_board.*       模擬主板，沒有硬體也能跑完整流程
 src/cli/main.cpp          命令列程式 boardtest
-docs/                     PROTOCOL.md（指令協定）、OPEN_ITEMS.md（待確認事項）
-firmware/                 板子端韌體：common/（共用協定處理）、due/（Arduino DUE），說明見 firmware/README.md
+config/                   測試 config（test_config_3boards.json，合作工程師提供）
+docs/                     PROTOCOL.md（通訊協定）、OPEN_ITEMS.md（待確認事項）
 ```
 
 ## 建置（VS Code）
 
-用 VS Code 開啟此資料夾即可，`.vscode/settings.json` 與 `CMakePresets.json` 沿用 MCUControllerCPP 的設定
-（Ninja、MSVC 14.29.30133、x64-release）。Qt 在 `BT_BUILD_GUI=ON` 時才會被尋找，目前不需要。
-執行檔在 `out/build/x64-release/boardtest.exe`。
+用 VS Code 開啟此資料夾即可，`.vscode/settings.json` 與 `CMakePresets.json` 沿用 MCUControllerCPP 的設定（Ninja、MSVC 14.29.30133、x64-release）。Qt 在 `BT_BUILD_GUI=ON` 時才會被尋找，目前不需要。執行檔在 `out/build/x64-release/boardtest.exe`。
 
 ## 使用方法
+
+在專案根目錄執行（預設 config 路徑是相對路徑 `config/test_config_3boards.json`）。
 
 | 指令 | 用途 |
 |---|---|
 | `boardtest ports` | 列出電腦上的 COM port |
-| `boardtest selftest [--inject-fault]` | 用兩塊模擬板跑完整測試，不需硬體；加 `--inject-fault` 會故意製造錯誤，確認測試抓得到 |
-| `boardtest send --port COMx <指令>` | 對單一板子送一行原始指令（例如 `PING`），印出回覆 |
-| `boardtest run --arduino COMx --dut COMy` | 正式測試，跑完印出報告 |
-| `boardtest shell --arduino COMx --dut COMy` | 互動模式，輸入 `arduino <指令>`、`dut <指令>`、`run [i2c,rs485,usb]`、`quit` |
+| `boardtest run` | 正式測試：依 config 逐項測試，人工確認項目會停下來問操作員（輸入 `y` / `n`） |
+| `boardtest selftest [--inject-fault]` | 用模擬主板跑完整個 config，不需硬體；人工確認項目自動回答 YES。加 `--inject-fault` 會故意製造錯誤，確認測試抓得到 |
+| `boardtest send <SCMD> [PAYLOAD]` | 送一筆請求並印出回覆，PAYLOAD 是不含空白的 hex，例如 `send 0x10`、`send 0x26 0570` |
 | `boardtest help` | 顯示所有參數 |
-
-`run` 和 `shell` 加上 `--mock` 就改用模擬板，不用接硬體。
 
 常見流程：
 
 ```
-boardtest selftest                                   # 沒有硬體，先確認程式本身正常
-boardtest ports                                      # 找出 COM 編號
-boardtest send --port COM7 PING                      # 確認某塊板子有回應
-boardtest run --arduino COM5 --dut COM7              # 全部測項
-boardtest run --arduino COM5 --dut COM7 --iface i2c  # 只測 I2C
-boardtest shell --arduino COM5 --dut COM7 --verbose  # 手動一步一步排查
+boardtest selftest                       # 沒有硬體，先確認程式本身與 config 正常
+boardtest ports                          # 找出 COM 編號
+boardtest send --port COM22 0x10         # 確認主板有回應（讀電源）
+boardtest run --port COM22               # 全部測項
+boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排查用
 ```
 
-### 連線與執行參數（`run`、`shell`）
+### 參數（`run`、`send`；`selftest` 只用 `--config`、`--inject-fault`、`--verbose`）
+
+連線設定預設取自 config 的 `uart_master`，命令列可覆寫。
 
 | 參數 | 預設 | 說明 |
 |---|---|---|
-| `--baud N` | 115200 | 兩個控制埠的 baud |
-| `--arduino-baud N`、`--dut-baud N` | 同 `--baud` | 個別覆寫 |
-| `--reset-delay MS` | 2000 | 開啟 Arduino 的 port 後等待，因為它會自動 reset；DUT 不等待 |
-| `--no-dtr` | 關 | 開 port 時不拉起 DTR |
-| `--iface i2c,rs485,usb` | 全部 | 要測的介面 |
-| `--iterations N` | 20 | 每個測項重複次數 |
-| `--seed N` | 1 | 隨機資料種子，相同種子重現相同資料 |
-| `--max-len N` | 32 | 隨機資料的最大長度 |
-| `--timeout MS` | 500 | 等待 slave 端資料的時間 |
-| `--verbose` | 關 | 印出每一行送出與收到的指令 |
-
-`send` 的 `--reset-delay` 預設是 0，連 Arduino 時如果它會被 reset，要自己加上；`send` 的 `--timeout` 是等待回覆的時間，預設 1000 ms。
-
-### 測試設定參數
-
-全部都有預設值，不需要先確認 DUT 規格。
-
-| 參數 | 預設 |
-|---|---|
-| `--i2c-addr-arduino`、`--i2c-addr-dut`、`--i2c-addr-absent` | 0x30、0x42、0x6B |
-| `--i2c-sweep-addrs A,A,...` | 0x08,0x2A,0x55,0x77 |
-| `--i2c-speeds HZ,HZ,...` | 100000,400000 |
-| `--i2c-lengths N,N,...` | 1,2,7,8,9,15,16,17,31,32 |
-| `--rs485-baud N` | 115200 |
-| `--rs485-bauds N,N,...` | 9600,115200 |
-| `--rs485-formats F,F,...` | 8N1,8E1,8O1,8N2 |
-| `--rs485-lengths N,N,...` | 1,8,32,64,128,255 |
-| `--pattern-len N` | 16 |
-| `--burst N` | 100 |
+| `--config FILE` | `config/test_config_3boards.json` | 測試 config |
+| `--port COMx` | `uart_master.port` | COM port |
+| `--baud N` | `uart_master.baudrate` | 921600 |
+| `--mod-id N`、`--mcu-id N` | `uart_master.mod_id`、`mcu_id` | 決定主板 slave 位址 |
+| `--timeout MS` | 1000 | 每筆請求等待回覆的時間 |
+| `--dtr`、`--rts` | 不拉起 | 開 port 後拉起 DTR / RTS（主板 USB-UART 以這兩條線控制 bootloader，見 `docs/OPEN_ITEMS.md`） |
+| `--mock` | 關 | 改用模擬主板 |
+| `--verbose` | 關 | 印出每一筆 TX / RX 封包（`send` 一律印出） |
 
 ### 退出碼
 
-0 全部通過、1 有測試失敗、2 用法或連線錯誤。USB 的 SKIP 不算失敗。
+0 全部通過（含 SKIP）、1 有測項失敗、2 用法、config 或連線錯誤。
+
+## 測試 config
+
+結構為 `boards[] → devices[] → components[]`，**每個 component 是一個測項**，依檔案順序執行。`board` 或 `device` 的 `enabled` 為 `false` 時，底下的測項顯示 SKIP。device 提供 `bus_id`、`addr`、`mux_addr`、`mux_ch`（`mux_addr = 0x00` 表示不經過多工器）；數字可寫成 JSON 數字或字串（`"0x40"`）。`bus_type`、`bus`、`ic` 只是說明用，程式不讀取。config 有錯（缺欄位、超出範圍、未知 `kind`）時程式直接停止並指出位置。
 
 ## 測項
 
-每項都測「Arduino 當 master」與「DUT 當 master」兩個方向，預設共 44 項加 1 項 SKIP。
+依 component 的 `kind` 決定送出的指令與判定方式。任何測項只要通訊失敗（逾時、CRC、SEQ、長度不符）或 STATUS 不是 OK，就判 FAIL 並印出收到的內容。
 
-### 開頭檢查
+| `kind` | 指令 | 判定 | 必要欄位 |
+|---|---|---|---|
+| `ADC_PWR` | POWER_STATUS | `key` 指定的電壓（V）在 `min`～`max` | `key`（v24、v12、v5、v3v3、orin_v）、`min`、`max` |
+| `MANUAL_GPIO` | GPIO_WRITE | 開啟該 bit → 操作員回答 y → 關閉 | `bit`（0～15）、`prompt` |
+| `MANUAL_PCA` | PCA9685_SET | 設定 duty、OK = 1 → 操作員回答 y → duty 0 | `ch`（0～15）、`duty`（0～100）、`prompt` |
+| `MANUAL_MCP_OUT` | MCP23017_SET | GPA 該 bit 寫 1、OK = 1 → 操作員回答 y → 寫 0 | `bit`（0～7）、`prompt` |
+| `MCP_READ_GPB` | MCP23017_READ_IN | 讀得到就 PASS，只顯示 GPB 值 | — |
+| `MPRLS` | MPRLS_READ | 壓力（psi）在 `min`～`max`；感測器 status 只顯示 | `min`、`max` |
+| `SHT41` | SHT41_READ | 溫度在 `t_min`～`t_max`，且濕度在 `rh_min`～`rh_max` | 四個都要 |
+| `NPI` | NPI_READ | 14-bit 原始值在 `raw_min`～`raw_max`；bridge status 只顯示 | `raw_min`、`raw_max` |
+| `TCA9548_INIT` | TCA9548_TEST | OK = 1 且讀回 0x00 | —（多工器位址取 device 的 `addr`） |
+| `ADS1015_CH` | ADS1015_READ_CH | 電壓（mV）在 `min_mv`～`max_mv` | `ch`（0～3）、`min_mv`、`max_mv` |
 
-| 測項 | 內容 |
-|---|---|
-| ping | 兩塊板子各送 `PING`，沒回應就中止，不測後面的項目 |
+`MANUAL_PCA`、`MANUAL_MCP_OUT`、`MCP_READ_GPB`、`TCA9548_INIT` 的指令沒有多工器欄位，device 的 `mux_addr` 必須是 0x00。
 
-### I2C：每個速率各跑一次
+目前的 `config/test_config_3boards.json` 共 35 項（主板 8、DB_LED 18、DB_P_M_S 9），其中 20 項需要人工確認。
 
-| 測項 | 內容 |
-|---|---|
-| write | master 寫入隨機資料，slave 收到後比對 |
-| read | master 讀取，比對 slave 準備好的資料 |
-| write-read | 寫入後接 repeated start 再讀取（暫存器讀取模式） |
-| length | 依長度清單逐一測寫入與讀取 |
-| pattern | 固定圖樣：全 00、全 FF、0x55、0xAA、遞增、逐位元移動的 1、逐位元移動的 0 |
+## 現況
 
-### I2C：每個方向只跑一次
-
-| 測項 | 內容 |
-|---|---|
-| nack | 對不存在的位址寫入，必須得到 NACK |
-| probe | 零長度寫入：存在的位址要 ACK、不存在的要 NACK（類似 I2C scan） |
-| addr-sweep | 依位址清單逐一當作 slave 位址測寫入 |
-| burst | slave 只設定一次，之後連續大量寫入 |
-
-### RS485
-
-| 測項 | 內容 |
-|---|---|
-| send | 每個 baud 各送隨機 frame，對方收到後比對 |
-| length | 依長度清單逐一測 |
-| pattern | 同 I2C 的固定圖樣 |
-| format | 資料位元、同位、停止位元的各種組合 |
-| echo | 對端收到後立刻把資料反相送回，測收發切換 |
-| baud-mismatch | 負向對照：兩端 baud 故意不同，資料不應完整到達；若到達代表測試環境抓不到錯誤 |
-
-### USB
-
-未定義，報告顯示 SKIP。
-
-## 尚未涵蓋或未驗證
-
-- **尚未涵蓋**：資料 byte 中途 NACK、clock stretching、bus 卡死恢復、RS485 錯誤注入與多節點、USB，以及 DUT 上其他介面。詳見 `docs/OPEN_ITEMS.md`。
-- **尚未驗證**：以上測項全部只在模擬板上驗證過，真實板子還沒接過。Windows 序列埠只確認過能列出 COM port、開啟失敗時會正確回報錯誤，還沒接過真實的 COM port 收發。
-- **已驗證**：MSVC 14.29.30133 編譯零警告，`selftest` 與 `--inject-fault` 結果正確（透過 vcvars 加 Ninja 建置，VS Code + `CMakePresets.json` 的流程尚未實際跑過）。
-- **韌體**：Arduino DUE 第一輪（基本收發）已完成，只做過編譯，尚未燒進板子測試；`i2c write-read`、`rs485 format`、`rs485 echo` 尚未支援，跑這一版時這三項預期會 FAIL（見 `firmware/README.md`）。STM32 韌體尚未開始（UNO 暫不考慮）。
-- **注意**：Arduino 的 `Wire` 緩衝區只有 32 bytes，I2C 長度清單預設最大只到 32。
+- **尚未驗證**：全部測項只在模擬主板上驗證過，尚未接真實主板與時序。協定中多處由 PC 端暫定（特別是 LEN 的定義），見 `docs/OPEN_ITEMS.md` 第二節。
+- **已驗證**：g++（Qt MinGW 11.2）與 MSVC 14.29.30133 編譯零警告，`selftest` 與 `--inject-fault` 結果正確（透過 vcvars 加 Ninja 建置，VS Code + `CMakePresets.json` 的流程尚未實際跑過）。
+- **之後**：用 Qt 建 GUI，重用 `bt_core`。

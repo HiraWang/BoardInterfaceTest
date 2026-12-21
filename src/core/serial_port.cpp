@@ -20,15 +20,22 @@ namespace bt {
 struct SerialPort::Impl {
     HANDLE handle = INVALID_HANDLE_VALUE;
     int currentTimeoutMs = -1;
-    std::string name;
 };
 
+// System message as UTF-8 (the CLI switches the console to UTF-8, a localized ANSI text would be garbled).
 static std::string LastErrorText(DWORD err) {
-    char* buf = nullptr;
+    wchar_t* buf = nullptr;
     DWORD n =
-        FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-                       nullptr, err, 0, reinterpret_cast<LPSTR>(&buf), 0, nullptr);
-    std::string s = (n != 0 && buf != nullptr) ? std::string(buf, n) : "error " + std::to_string(err);
+        FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                       nullptr, err, 0, reinterpret_cast<LPWSTR>(&buf), 0, nullptr);
+    std::string s = "error " + std::to_string(err);
+    if (n != 0 && buf != nullptr) {
+        int size = WideCharToMultiByte(CP_UTF8, 0, buf, static_cast<int>(n), nullptr, 0, nullptr, nullptr);
+        if (size > 0) {
+            s.assign(static_cast<size_t>(size), '\0');
+            WideCharToMultiByte(CP_UTF8, 0, buf, static_cast<int>(n), s.data(), size, nullptr, nullptr);
+        }
+    }
     if (buf != nullptr) LocalFree(buf);
     while (!s.empty() && (s.back() == '\r' || s.back() == '\n' || s.back() == ' ')) s.pop_back();
     return s;
@@ -66,7 +73,7 @@ Result<std::unique_ptr<SerialPort>> SerialPort::Open(const SerialConfig& cfg) {
     dcb.fOutxCtsFlow = FALSE;
     dcb.fOutxDsrFlow = FALSE;
     dcb.fDtrControl = cfg.dtr ? DTR_CONTROL_ENABLE : DTR_CONTROL_DISABLE;
-    dcb.fRtsControl = RTS_CONTROL_ENABLE;
+    dcb.fRtsControl = cfg.rts ? RTS_CONTROL_ENABLE : RTS_CONTROL_DISABLE;
     dcb.fOutX = FALSE;
     dcb.fInX = FALSE;
     dcb.fNull = FALSE;
@@ -78,12 +85,10 @@ Result<std::unique_ptr<SerialPort>> SerialPort::Open(const SerialConfig& cfg) {
     }
     SetupComm(h, 4096, 4096);
 
-    if (cfg.resetDelayMs > 0) Sleep(static_cast<DWORD>(cfg.resetDelayMs));
     PurgeComm(h, PURGE_RXCLEAR | PURGE_TXCLEAR);
 
     std::unique_ptr<SerialPort> p(new SerialPort);
     p->impl_->handle = h;
-    p->impl_->name = cfg.port;
     return Result<std::unique_ptr<SerialPort>>::Success(std::move(p));
 }
 
@@ -103,8 +108,6 @@ std::vector<std::string> SerialPort::ListPorts() {
     });
     return ports;
 }
-
-std::string SerialPort::Name() const { return impl_->name; }
 
 Status SerialPort::Write(const uint8_t* data, size_t len) {
     size_t sent = 0;
@@ -158,8 +161,6 @@ Result<std::unique_ptr<SerialPort>> SerialPort::Open(const SerialConfig&) {
 }
 
 std::vector<std::string> SerialPort::ListPorts() { return {}; }
-std::string SerialPort::Name() const { return "(unsupported)"; }
-Status SerialPort::Write(const uint8_t*, size_t) { return Status::Fail(Err::NotSupported); }
 Result<size_t> SerialPort::Read(uint8_t*, size_t, int) { return Result<size_t>::Fail(Err::NotSupported); }
 void SerialPort::DiscardInput() {}
 

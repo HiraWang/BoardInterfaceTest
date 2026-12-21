@@ -5,14 +5,16 @@
 
 namespace bt {
 
+static const char kHexDigits[] = "0123456789ABCDEF";
+
 std::string ToHex(const Bytes& data) {
     if (data.empty()) return "-";
-    static const char digits[] = "0123456789ABCDEF";
     std::string s;
-    s.reserve(data.size() * 2);
+    s.reserve(data.size() * 3);
     for (uint8_t b : data) {
-        s.push_back(digits[b >> 4]);
-        s.push_back(digits[b & 0x0F]);
+        if (!s.empty()) s.push_back(' ');
+        s.push_back(kHexDigits[b >> 4]);
+        s.push_back(kHexDigits[b & 0x0F]);
     }
     return s;
 }
@@ -26,8 +28,7 @@ static int Nibble(char c) {
 
 bool FromHex(const std::string& text, Bytes& out) {
     out.clear();
-    if (text == "-") return true;
-    if (text.empty() || text.size() % 2 != 0) return false;
+    if (text.size() % 2 != 0) return false;
     out.reserve(text.size() / 2);
     for (size_t i = 0; i < text.size(); i += 2) {
         int hi = Nibble(text[i]);
@@ -41,10 +42,11 @@ bool FromHex(const std::string& text, Bytes& out) {
     return true;
 }
 
-Bytes InvertBits(const Bytes& data) {
-    Bytes inverted(data);
-    for (uint8_t& b : inverted) b = static_cast<uint8_t>(~b);
-    return inverted;
+std::string HexByte(uint8_t value) {
+    std::string s = "0x";
+    s.push_back(kHexDigits[value >> 4]);
+    s.push_back(kHexDigits[value & 0x0F]);
+    return s;
 }
 
 bool ParseUint(const std::string& text, uint32_t& out) {

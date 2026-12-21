@@ -7,13 +7,12 @@ namespace bt {
 
 enum class Err {
     Ok = 0,
-    Timeout,       // no reply / no data within the time limit
-    Nack,          // I2C address or data was not acknowledged
-    Protocol,      // reply could not be parsed
+    Timeout,       // no complete reply within the time limit
+    Protocol,      // reply frame is malformed (CRC, length, address, SEQ ...)
     Io,            // transport (serial port) failure
-    Mismatch,      // data received differs from data sent
-    NotSupported,  // feature not implemented / not defined yet
-    Device         // device answered "ERR <something else>"
+    NotSupported,  // feature not available on this platform
+    Device,        // main board answered with STATUS != OK
+    Config         // test configuration file is invalid
 };
 
 inline const char* ToString(Err e) {
@@ -22,18 +21,16 @@ inline const char* ToString(Err e) {
             return "OK";
         case Err::Timeout:
             return "TIMEOUT";
-        case Err::Nack:
-            return "NACK";
         case Err::Protocol:
             return "PROTOCOL";
         case Err::Io:
             return "IO";
-        case Err::Mismatch:
-            return "MISMATCH";
         case Err::NotSupported:
             return "NOT_SUPPORTED";
         case Err::Device:
             return "DEVICE";
+        case Err::Config:
+            return "CONFIG";
     }
     return "?";
 }
@@ -59,13 +56,6 @@ struct Status {
         return text;
     }
 };
-
-// Evaluates a Status expression and returns it from the enclosing function when it is an error.
-#define BT_RETURN_IF_ERROR(expr)                 \
-    do {                                         \
-        ::bt::Status bt_status_ = (expr);        \
-        if (!bt_status_.Ok()) return bt_status_; \
-    } while (0)
 
 template <typename T>
 struct Result {

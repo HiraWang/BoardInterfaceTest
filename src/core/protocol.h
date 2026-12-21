@@ -1,113 +1,70 @@
 #pragma once
 
-// Provisional text protocol between the PC and each board (Arduino / DUT).
-// One command per line, one reply line per command. See docs/PROTOCOL.md.
-// This is the single place on the PC side that knows the command spelling; firmware must mirror it.
-//
-//   request : <COMMAND> [arg ...]\n          numbers: decimal or 0x-hex, payload: hex string, "-" = empty
-//   reply   : OK [payload]\n   |   ERR <CODE> [text]\n      (CODE: NACK, TIMEOUT, BAD_CMD, BAD_ARG, BUSY, ...)
+// IQC PCB component test protocol V1.0 (FUNC_FLOW_APP = 0x44), see docs/PROTOCOL.md.
+// This is the only place on the PC side that defines command codes, status codes and payload sizes.
 
+#include <cstddef>
 #include <cstdint>
-#include <cstdio>
-#include <initializer_list>
-#include <string>
 
-#include "core/hex.h"
+namespace bt::proto {
 
-namespace bt {
-namespace proto {
+constexpr uint8_t kFuncFlowApp = 0x44;
 
-// --- spelling -------------------------------------------------------------
-// Shared by the request builders below, the reply parser (LineChannel) and the simulated board (MockDevice).
-namespace cmd {
-inline constexpr const char* kPing = "PING";
-inline constexpr const char* kReset = "RESET";
-inline constexpr const char* kI2cSpeed = "I2C_SPEED";
-inline constexpr const char* kI2cSlaveArm = "I2C_SLAVE_ARM";
-inline constexpr const char* kI2cSlaveFetch = "I2C_SLAVE_FETCH";
-inline constexpr const char* kI2cMasterWrite = "I2C_MASTER_WRITE";
-inline constexpr const char* kI2cMasterRead = "I2C_MASTER_READ";
-inline constexpr const char* kI2cMasterWriteRead = "I2C_MASTER_WRITE_READ";
-inline constexpr const char* kRs485Config = "RS485_CONFIG";
-inline constexpr const char* kRs485Echo = "RS485_ECHO";
-inline constexpr const char* kRs485RxArm = "RS485_RX_ARM";
-inline constexpr const char* kRs485Send = "RS485_SEND";
-inline constexpr const char* kRs485RxFetch = "RS485_RX_FETCH";
-}  // namespace cmd
+// Sub-commands (SCMD).
+namespace scmd {
+constexpr uint8_t kPowerStatus = 0x10;
+constexpr uint8_t kI2cTransfer = 0x11;
+constexpr uint8_t kTecRead = 0x13;
+constexpr uint8_t kGpioWrite = 0x14;
+constexpr uint8_t kGpioRead = 0x15;
+constexpr uint8_t kI2cScan = 0x17;
+constexpr uint8_t kI2cPing = 0x18;
+constexpr uint8_t kPca9685Set = 0x20;
+constexpr uint8_t kMcp23017Set = 0x21;
+constexpr uint8_t kMcp23017ReadIn = 0x22;
+constexpr uint8_t kMprlsRead = 0x23;
+constexpr uint8_t kSht41Read = 0x24;
+constexpr uint8_t kNpiRead = 0x25;
+constexpr uint8_t kTca9548Test = 0x26;
+constexpr uint8_t kAds1015ReadCh = 0x27;
+}  // namespace scmd
 
-// Codes after "ERR". The PC only tells NACK and TIMEOUT apart; any other code is a device error.
-namespace errcode {
-inline constexpr const char* kNack = "NACK";
-inline constexpr const char* kTimeout = "TIMEOUT";
-inline constexpr const char* kBadCmd = "BAD_CMD";
-inline constexpr const char* kBadArg = "BAD_ARG";
-inline constexpr const char* kHwError = "HW_ERROR";  // firmware: any other hardware failure (bus error, overflow)
-inline constexpr const char* kNoPeer = "NO_PEER";    // MockDevice only: no board on the other end of the bus
-}  // namespace errcode
+// STATUS byte of a response frame.
+namespace status {
+constexpr uint8_t kOk = 0x00;
+constexpr uint8_t kErrHw = 0x02;
+}  // namespace status
 
-// --- argument formatting ----------------------------------------------------
-inline std::string Num(uint32_t v) { return std::to_string(v); }
+// Exact RESP_PAYLOAD sizes of the commands the QC runner decodes.
+namespace resp_size {
+constexpr size_t kPowerStatus = 11;  // V24 V12 V5 V3V3 ORIN_V (uint16 mV each), ORIN_OK (uint8)
+constexpr size_t kGpioWrite = 0;
+constexpr size_t kPca9685Set = 1;      // OK flag
+constexpr size_t kMcp23017Set = 1;     // OK flag
+constexpr size_t kMcp23017ReadIn = 1;  // GPB value
+constexpr size_t kMprlsRead = 5;       // PSI_x100 (int32), STATUS (uint8)
+constexpr size_t kSht41Read = 4;       // TEMP_x100 (int16), RH_x100 (uint16)
+constexpr size_t kNpiRead = 3;         // RAW14 (uint16), BRIDGE_ST (uint8)
+constexpr size_t kTca9548Test = 2;     // OK flag, MASK_RB
+constexpr size_t kAds1015ReadCh = 4;   // MV (int16), RAW12 (int16)
+}  // namespace resp_size
 
-inline std::string Addr(uint8_t a) {
-    char buf[8];
-    std::snprintf(buf, sizeof(buf), "0x%02X", static_cast<unsigned>(a));
-    return buf;
+// Frame layout: [ADDR][FUNC][LEN][body: LEN bytes][CRC16_L][CRC16_H]
+//   request body:  [SCMD][SEQ_H][SEQ_L][PAYLOAD...]
+//   response body: [SCMD][SEQ_H][SEQ_L][STATUS][RESP_PAYLOAD...]
+// ASSUMPTION (docs/OPEN_ITEMS.md): LEN counts the body only, i.e. the bytes between LEN and the CRC.
+constexpr size_t kHeaderSize = 3;  // ADDR FUNC LEN
+constexpr size_t kCrcSize = 2;
+constexpr size_t kRequestBodyMin = 3;   // SCMD SEQ_H SEQ_L
+constexpr size_t kResponseBodyMin = 4;  // SCMD SEQ_H SEQ_L STATUS
+constexpr size_t kMaxBodySize = 255;    // LEN is one byte
+
+// Slave address of the main board: (1 + (MOD_ID % 7) * 31 + (MCU_ID % 31)) & 0xFF.
+constexpr uint8_t SlaveAddress(uint8_t modId, uint8_t mcuId) {
+    return static_cast<uint8_t>((1 + (modId % 7) * 31 + (mcuId % 31)) & 0xFF);
 }
 
-// The words of one command line joined with single spaces.
-inline std::string Line(std::initializer_list<std::string> words) {
-    std::string text;
-    for (const std::string& word : words) {
-        if (!text.empty()) text += ' ';
-        text += word;
-    }
-    return text;
-}
+const char* CommandName(uint8_t scmd);  // "POWER_STATUS", or "?" for an unknown code
+const char* StatusName(uint8_t code);   // "OK", "ERR_HW", or "?" for an unknown code
 
-// --- common ---------------------------------------------------------------
-inline std::string Ping() { return cmd::kPing; }    // -> OK <firmware id>
-inline std::string Reset() { return cmd::kReset; }  // clear armed slaves / buffers, keep nothing
-
-// --- I2C ------------------------------------------------------------------
-inline std::string I2cSpeed(uint32_t hz) { return Line({cmd::kI2cSpeed, Num(hz)}); }
-// Listen on addr (7-bit). Optional bytes are what the slave answers when the master reads.
-inline std::string I2cSlaveArm(uint8_t a, const Bytes& readReply) {
-    if (readReply.empty()) return Line({cmd::kI2cSlaveArm, Addr(a)});
-    return Line({cmd::kI2cSlaveArm, Addr(a), ToHex(readReply)});
-}
-// Returns the bytes the master wrote to us; ERR TIMEOUT if nothing arrived.
-inline std::string I2cSlaveFetch(int timeoutMs) {
-    return Line({cmd::kI2cSlaveFetch, Num(static_cast<uint32_t>(timeoutMs))});
-}
-inline std::string I2cMasterWrite(uint8_t a, const Bytes& data) {
-    return Line({cmd::kI2cMasterWrite, Addr(a), ToHex(data)});
-}
-inline std::string I2cMasterRead(uint8_t a, size_t len) {
-    return Line({cmd::kI2cMasterRead, Addr(a), Num(static_cast<uint32_t>(len))});
-}
-// Write, then repeated START (no STOP in between), then read len bytes.
-inline std::string I2cMasterWriteRead(uint8_t a, const Bytes& data, size_t len) {
-    return Line({cmd::kI2cMasterWriteRead, Addr(a), ToHex(data), Num(static_cast<uint32_t>(len))});
-}
-
-// --- RS485 ----------------------------------------------------------------
-// Line settings a board uses after power-up and after RESET.
-inline constexpr uint32_t kRs485DefaultBaud = 115200;
-inline constexpr const char* kRs485DefaultFormat = "8N1";
-
-// format = <data bits 5-9><parity N|E|O><stop bits 1|2>, e.g. "8N1"
-inline std::string Rs485Config(uint32_t baud, const std::string& format = kRs485DefaultFormat) {
-    return Line({cmd::kRs485Config, Num(baud), format});
-}
-// While on, the board retransmits every received frame bit-inverted at once (tests turnaround time).
-inline std::string Rs485Echo(bool on) { return Line({cmd::kRs485Echo, on ? "1" : "0"}); }
-inline std::string Rs485RxArm() { return cmd::kRs485RxArm; }
-inline std::string Rs485Send(const Bytes& data) { return Line({cmd::kRs485Send, ToHex(data)}); }
-inline std::string Rs485RxFetch(int timeoutMs) {
-    return Line({cmd::kRs485RxFetch, Num(static_cast<uint32_t>(timeoutMs))});
-}
-
-// --- USB: not defined yet (waiting for the DUT USB role, see docs/OPEN_ITEMS.md) ---
-
-}  // namespace proto
-}  // namespace bt
+}  // namespace bt::proto

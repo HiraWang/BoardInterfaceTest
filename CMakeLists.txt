@@ -11,7 +11,7 @@ project(BoardInterfaceTest CXX)
 option(BT_BUILD_GUI "Build the Qt GUI (not implemented yet)" OFF)
 
 # ---------------------------------------------------------------------------
-# core library: transport / protocol / device API / test runner / mock device
+# core library: transport / framing / main board API / config / QC runner / mock board
 # ---------------------------------------------------------------------------
 add_library(bt_core STATIC
 	src/core/status.h
@@ -20,15 +20,20 @@ add_library(bt_core STATIC
 	src/core/transport.h
 	src/core/serial_port.h
 	src/core/serial_port.cpp
-	src/core/line_channel.h
-	src/core/line_channel.cpp
 	src/core/protocol.h
-	src/core/device_node.h
-	src/core/device_node.cpp
-	src/core/mock_device.h
-	src/core/mock_device.cpp
-	src/core/test_runner.h
-	src/core/test_runner.cpp)
+	src/core/protocol.cpp
+	src/core/frame.h
+	src/core/frame.cpp
+	src/core/main_board.h
+	src/core/main_board.cpp
+	src/core/json.h
+	src/core/json.cpp
+	src/core/test_config.h
+	src/core/test_config.cpp
+	src/core/qc_runner.h
+	src/core/qc_runner.cpp
+	src/core/mock_main_board.h
+	src/core/mock_main_board.cpp)
 
 target_include_directories(bt_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 

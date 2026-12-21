@@ -11,11 +11,11 @@ namespace bt {
 
 struct SerialConfig {
     std::string port;        // "COM5" (COM10 and above are handled automatically)
-    uint32_t baud = 115200;  // 8N1, no flow control
-    // Opening the port toggles DTR, which resets most Arduino boards (Uno/Nano/Mega).
-    // Wait this long after opening so the sketch is running before the first command.
-    int resetDelayMs = 0;
-    bool dtr = true;
+    uint32_t baud = 921600;  // 8N1, no flow control
+    // On MB_MCU the USB-UART bridge (FT232RL) uses DTR / RTS to enter the bootloader, so both stay
+    // deasserted unless asked for (see docs/OPEN_ITEMS.md).
+    bool dtr = false;
+    bool rts = false;
 };
 
 // Win32 serial port. On non-Windows hosts Open() returns NotSupported (only so the code still builds).
@@ -28,7 +28,6 @@ public:
     SerialPort(const SerialPort&) = delete;
     SerialPort& operator=(const SerialPort&) = delete;
 
-    std::string Name() const override;
     Status Write(const uint8_t* data, size_t len) override;
     Result<size_t> Read(uint8_t* buf, size_t maxLen, int timeoutMs) override;
     void DiscardInput() override;

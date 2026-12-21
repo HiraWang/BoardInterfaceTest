@@ -13,8 +13,6 @@ class ITransport {
 public:
     virtual ~ITransport() = default;
 
-    virtual std::string Name() const = 0;
-
     virtual Status Write(const uint8_t* data, size_t len) = 0;
 
     // Waits up to timeoutMs for at least one byte. Value = number of bytes read, 0 means timeout.

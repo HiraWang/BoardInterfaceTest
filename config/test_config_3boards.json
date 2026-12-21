@@ -1,0 +1,394 @@
+{
+  "profile_name": "QC_3Boards_MB_LED_PMS",
+  "schema_version": "3.0",
+  "uart_master": {
+    "port": "COM22",
+    "baudrate": 921600,
+    "mod_id": "0x03",
+    "mcu_id": "0x10"
+  },
+  "boards": [
+    {
+      "board": "MB_MCU_V2.2",
+      "bus_type": "INTERNAL",
+      "bus": "MCU",
+      "enabled": true,
+      "devices": [
+        {
+          "role": "POWER_ADC",
+          "ic": "STM32H7_ADC",
+          "bus_id": 0,
+          "addr": "0x00",
+          "mux_addr": "0x00",
+          "mux_ch": 0,
+          "enabled": true,
+          "components": [
+            {
+              "name": "24V_DET (PB1)",
+              "kind": "ADC_PWR",
+              "key": "v24",
+              "min": 22.8,
+              "max": 25.2,
+              "unit": "V"
+            },
+            {
+              "name": "12V_DET (PB0)",
+              "kind": "ADC_PWR",
+              "key": "v12",
+              "min": 11.4,
+              "max": 12.6,
+              "unit": "V"
+            },
+            {
+              "name": "5V_DET (PF8)",
+              "kind": "ADC_PWR",
+              "key": "v5",
+              "min": 4.75,
+              "max": 5.25,
+              "unit": "V"
+            },
+            {
+              "name": "3V3_DET (PF10)",
+              "kind": "ADC_PWR",
+              "key": "v3v3",
+              "min": 3.15,
+              "max": 3.45,
+              "unit": "V"
+            }
+          ]
+        },
+        {
+          "role": "MCU_GPIO_OUT",
+          "ic": "STM32H7_GPIO",
+          "bus_id": 0,
+          "addr": "0x00",
+          "mux_addr": "0x00",
+          "mux_ch": 0,
+          "enabled": true,
+          "components": [
+            {
+              "name": "LED_R (J11)",
+              "kind": "MANUAL_GPIO",
+              "bit": 0,
+              "prompt": "請目視 J11 紅燈 (LED_R) 是否亮起？"
+            },
+            {
+              "name": "LED_G (J11)",
+              "kind": "MANUAL_GPIO",
+              "bit": 2,
+              "prompt": "請目視 J11 綠燈 (LED_G) 是否亮起？"
+            },
+            {
+              "name": "FAN_1 (GPO3)",
+              "kind": "MANUAL_GPIO",
+              "bit": 12,
+              "prompt": "請目視/聽覺 FAN_1 是否轉動？"
+            },
+            {
+              "name": "E_LOCK (J15)",
+              "kind": "MANUAL_GPIO",
+              "bit": 5,
+              "prompt": "請聽/看電子鎖是否有動作聲？"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "board": "DB_LED_DRIVER_V3.0",
+      "bus_type": "I2C",
+      "bus": "I2C5",
+      "enabled": true,
+      "devices": [
+        {
+          "role": "I2C_MUX",
+          "ic": "TCA9548A",
+          "bus_id": 5,
+          "addr": "0x70",
+          "mux_addr": "0x00",
+          "mux_ch": 0,
+          "enabled": true,
+          "components": [
+            {
+              "name": "TCA9548_INIT_RB",
+              "kind": "TCA9548_INIT"
+            }
+          ]
+        },
+        {
+          "role": "LED_PUMP_PWM",
+          "ic": "PCA9685",
+          "bus_id": 5,
+          "addr": "0x40",
+          "mux_addr": "0x00",
+          "mux_ch": 0,
+          "enabled": true,
+          "components": [
+            {
+              "name": "LED_Y (CH0)",
+              "kind": "MANUAL_PCA",
+              "ch": 0,
+              "duty": 50,
+              "prompt": "請目視 LED_Y 是否亮起？"
+            },
+            {
+              "name": "LED_R (CH1)",
+              "kind": "MANUAL_PCA",
+              "ch": 1,
+              "duty": 50,
+              "prompt": "請目視 LED_R 是否亮起？"
+            },
+            {
+              "name": "LED_G (CH2)",
+              "kind": "MANUAL_PCA",
+              "ch": 2,
+              "duty": 50,
+              "prompt": "請目視 LED_G 是否亮起？"
+            },
+            {
+              "name": "LED_B (CH3)",
+              "kind": "MANUAL_PCA",
+              "ch": 3,
+              "duty": 50,
+              "prompt": "請目視 LED_B 是否亮起？"
+            },
+            {
+              "name": "LED_WHITE (CH4)",
+              "kind": "MANUAL_PCA",
+              "ch": 4,
+              "duty": 50,
+              "prompt": "請目視 WHITE LED 是否亮起？"
+            },
+            {
+              "name": "PUMP_24V (CH8)",
+              "kind": "MANUAL_PCA",
+              "ch": 8,
+              "duty": 60,
+              "prompt": "請聽/看 24V Pump 是否運轉？"
+            },
+            {
+              "name": "PUMP_A (CH15)",
+              "kind": "MANUAL_PCA",
+              "ch": 15,
+              "duty": 60,
+              "prompt": "請聽/看 PUMP_A (J20) 是否運轉？"
+            },
+            {
+              "name": "FAN_B (CH14)",
+              "kind": "MANUAL_PCA",
+              "ch": 14,
+              "duty": 80,
+              "prompt": "請聽/看 FAN/PUMP_B (J20) 是否運轉？"
+            }
+          ]
+        },
+        {
+          "role": "VALVE_LIMIT",
+          "ic": "MCP23017",
+          "bus_id": 5,
+          "addr": "0x20",
+          "mux_addr": "0x00",
+          "mux_ch": 0,
+          "enabled": true,
+          "components": [
+            {
+              "name": "VALVE_0 (GPA0)",
+              "kind": "MANUAL_MCP_OUT",
+              "bit": 0,
+              "prompt": "請聽 VALVE_0 開關是否有「喀嚓」聲？"
+            },
+            {
+              "name": "VALVE_1 (GPA1)",
+              "kind": "MANUAL_MCP_OUT",
+              "bit": 1,
+              "prompt": "請聽 VALVE_1 開關是否有「喀嚓」聲？"
+            },
+            {
+              "name": "VALVE_2 (GPA2)",
+              "kind": "MANUAL_MCP_OUT",
+              "bit": 2,
+              "prompt": "請聽 VALVE_2 開關是否有「喀嚓」聲？"
+            },
+            {
+              "name": "VALVE_3 (GPA3)",
+              "kind": "MANUAL_MCP_OUT",
+              "bit": 3,
+              "prompt": "請聽 VALVE_3 開關是否有「喀嚓」聲？"
+            },
+            {
+              "name": "LIMIT_SW_GPB (J40~47)",
+              "kind": "MCP_READ_GPB"
+            }
+          ]
+        },
+        {
+          "role": "PRESSURE_1",
+          "ic": "MPRLS",
+          "bus_id": 5,
+          "addr": "0x18",
+          "mux_addr": "0x70",
+          "mux_ch": 0,
+          "enabled": true,
+          "components": [
+            {
+              "name": "MPRLS_1 (psi)",
+              "kind": "MPRLS",
+              "min": 10.0,
+              "max": 20.0
+            }
+          ]
+        },
+        {
+          "role": "PRESSURE_2",
+          "ic": "MPRLS",
+          "bus_id": 5,
+          "addr": "0x18",
+          "mux_addr": "0x70",
+          "mux_ch": 3,
+          "enabled": true,
+          "components": [
+            {
+              "name": "MPRLS_2 (psi)",
+              "kind": "MPRLS",
+              "min": 10.0,
+              "max": 20.0
+            }
+          ]
+        },
+        {
+          "role": "TEMP_HUMID",
+          "ic": "SHT41",
+          "bus_id": 5,
+          "addr": "0x44",
+          "mux_addr": "0x70",
+          "mux_ch": 5,
+          "enabled": true,
+          "components": [
+            {
+              "name": "SHT41 (T/RH)",
+              "kind": "SHT41",
+              "t_min": 10.0,
+              "t_max": 50.0,
+              "rh_min": 10.0,
+              "rh_max": 95.0
+            }
+          ]
+        },
+        {
+          "role": "PRESSURE_NPI",
+          "ic": "NPI",
+          "bus_id": 5,
+          "addr": "0x28",
+          "mux_addr": "0x70",
+          "mux_ch": 6,
+          "enabled": true,
+          "components": [
+            {
+              "name": "NPI (14-bit Raw)",
+              "kind": "NPI",
+              "raw_min": 100,
+              "raw_max": 16200
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "board": "DB_MCU_P_M_S_V3.0",
+      "bus_type": "I2C",
+      "bus": "I2C1",
+      "enabled": true,
+      "devices": [
+        {
+          "role": "I2C_MUX",
+          "ic": "TCA9548A",
+          "bus_id": 1,
+          "addr": "0x70",
+          "mux_addr": "0x00",
+          "mux_ch": 0,
+          "enabled": true,
+          "components": [
+            {
+              "name": "TCA9548_INIT_RB",
+              "kind": "TCA9548_INIT"
+            }
+          ]
+        },
+        {
+          "role": "VALVE_GPIO",
+          "ic": "MCP23017",
+          "bus_id": 1,
+          "addr": "0x20",
+          "mux_addr": "0x00",
+          "mux_ch": 0,
+          "enabled": true,
+          "components": [
+            {
+              "name": "SOL_VALVE_0 (GPA0)",
+              "kind": "MANUAL_MCP_OUT",
+              "bit": 0,
+              "prompt": "請聽 SOL_VALVE_0 是否有「喀嚓」聲？"
+            },
+            {
+              "name": "SOL_VALVE_1 (GPA1)",
+              "kind": "MANUAL_MCP_OUT",
+              "bit": 1,
+              "prompt": "請聽 SOL_VALVE_1 是否有「喀嚓」聲？"
+            },
+            {
+              "name": "SOL_VALVE_2 (GPA2)",
+              "kind": "MANUAL_MCP_OUT",
+              "bit": 2,
+              "prompt": "請聽 SOL_VALVE_2 是否有「喀嚓」聲？"
+            },
+            {
+              "name": "SOL_VALVE_3 (GPA3)",
+              "kind": "MANUAL_MCP_OUT",
+              "bit": 3,
+              "prompt": "請聽 SOL_VALVE_3 是否有「喀嚓」聲？"
+            }
+          ]
+        },
+        {
+          "role": "VALVE_ADC",
+          "ic": "ADS1015",
+          "bus_id": 1,
+          "addr": "0x48",
+          "mux_addr": "0x00",
+          "mux_ch": 0,
+          "enabled": true,
+          "components": [
+            {
+              "name": "VALVE_CURR_0 (AIN0)",
+              "kind": "ADS1015_CH",
+              "ch": 0,
+              "min_mv": 0,
+              "max_mv": 3300
+            },
+            {
+              "name": "VALVE_CURR_1 (AIN1)",
+              "kind": "ADS1015_CH",
+              "ch": 1,
+              "min_mv": 0,
+              "max_mv": 3300
+            },
+            {
+              "name": "VALVE_CURR_2 (AIN2)",
+              "kind": "ADS1015_CH",
+              "ch": 2,
+              "min_mv": 0,
+              "max_mv": 3300
+            },
+            {
+              "name": "VALVE_CURR_3 (AIN3)",
+              "kind": "ADS1015_CH",
+              "ch": 3,
+              "min_mv": 0,
+              "max_mv": 3300
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
