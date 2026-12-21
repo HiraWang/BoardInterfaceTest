@@ -92,6 +92,6 @@
 
 ## 6. 硬體與平台備忘
 - `SerialPort` 僅實作 Win32 API，非 Windows 平台呼叫 `Open()` 會回傳 `NotSupported`（僅能執行 `selftest` 與 `--mock`）。
-- 主板 UART1：921600 bps 8N1，經 J34（FT232RL USB-UART）或 J32（RS-485）連 PC。FT232RL 以 DTR / RTS 讓 STM32 進入 bootloader，所以開 port 時預設兩者都不拉起（`--dtr`、`--rts` 可改），正確狀態待確認。
+- 主板 UART1：921600 bps 8N1，經 J34（FT232RL USB-UART）或 J32（RS-485）連 PC。FT232RL 以 DTR / RTS 讓 STM32 進入 bootloader，所以開 port 時預設兩者都不啟用（不 assert；`--dtr`、`--rts` 可改），正確狀態待確認。FT232RL 的 DTR# / RTS# 腳為低電位有效：不啟用時腳位為高電位，啟用時為低電位。
 - 主板 I2C：J16 = I2C1、J18 = I2C2、J19 = I2C5（板載 EEPROM CAT24C04）。DB_LED 接 I2C5、DB_P_M_S 接 I2C1（依 config）。
 - 主控台輸出切成 UTF-8（`SetConsoleOutputCP`），因為 config 的提示是中文。

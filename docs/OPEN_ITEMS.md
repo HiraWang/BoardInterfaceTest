@@ -40,7 +40,7 @@
 | # | 問題 | PC 端目前做法 | 影響位置 |
 |---|------|---------------|----------|
 | 9 | **產線 PC 接主板的哪個接頭**：J34（USB-UART，FT232RL）還是 J32（RS-485 轉接器）？config 的 `COM22` 是哪一個？ | — | 決定 #10、#11 是否需要處理 |
-| 10 | 若接 J34：FT232RL 以 DTR / RTS 讓 STM32 重開機或進入 bootloader，開 COM port 時 DTR / RTS 應維持高還是低？開 port 後要不要等主板開機 | DTR、RTS 都不拉起（可用 `--dtr`、`--rts` 改），開 port 後不等待 | `SerialPort::Open()` |
+| 10 | 若接 J34：FT232RL 以 DTR / RTS 讓 STM32 重開機或進入 bootloader，開 COM port 時 DTR / RTS 應啟用（assert）還是不啟用？（FT232RL 腳位為低電位有效：啟用 = 腳位低電位）開 port 後要不要等主板開機 | DTR、RTS 都不啟用（可用 `--dtr`、`--rts` 改），開 port 後不等待 | `SerialPort::Open()` |
 | 11 | 若接 J32：RS-485 轉接器會不會把 PC 自己送出的資料回送（echo） | 假設沒有 echo；有的話要加過濾 | `MainBoard::ReceiveFrame()` |
 | 12 | 主板 `mod_id = 0x03`、`mcu_id = 0x10`（位址 0x6E）是否為產線固定值 | 從 config 讀取，可用 `--mod-id`、`--mcu-id` 覆寫 | config |
 
