@@ -6,6 +6,7 @@
 
 #include "gui/widgets/color.h"
 #include "gui/widgets/cytesi_button.h"
+#include "gui/widgets/cytesi_scroll_bar.h"
 
 namespace bt::gui {
 
@@ -18,6 +19,7 @@ LogView::LogView(QWidget* parent)
     text_->setReadOnly(true);
     text_->setMaximumBlockCount(5000);
     text_->setMinimumHeight(60);
+    CytesiScrollBar::Install(text_);
     text_->setStyleSheet(QString("QPlainTextEdit { background: %1; color: %2; border: 2px solid %2;"
                                  " border-radius: 5px; font-family: Consolas, 'Microsoft JhengHei'; }")
                              .arg(kColorWhite, kColorBlack));

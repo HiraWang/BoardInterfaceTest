@@ -142,6 +142,8 @@ if (BT_BUILD_GUI)
 		src/gui/widgets/cytesi_dialog.cpp
 		src/gui/widgets/cytesi_line_edit.h
 		src/gui/widgets/cytesi_line_edit.cpp
+		src/gui/widgets/cytesi_scroll_bar.h
+		src/gui/widgets/cytesi_scroll_bar.cpp
 		src/gui/widgets/cytesi_tree.h
 		src/gui/widgets/cytesi_tree.cpp)
 

@@ -8,7 +8,7 @@ constexpr const char* kColorBlack = "#000000";
 constexpr const char* kColorWhite = "#ffffff";
 constexpr const char* kColorGrayLight = "#c8c8c8";   // cards, tree
 constexpr const char* kColorGrayMiddle = "#919191";  // secondary areas, pressed buttons
-constexpr const char* kColorGrayDark = "#585858";    // window
+constexpr const char* kColorGrayDark = "#585858";    // window, tree header, scroll bar track
 constexpr const char* kColorGrayHover = "#e0e0e0";
 constexpr const char* kColorDisabledText = "#6c757d";
 
