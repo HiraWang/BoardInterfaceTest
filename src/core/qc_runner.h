@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <functional>
 #include <string>
 #include <vector>
@@ -37,6 +38,19 @@ struct ItemResult {
     Outcome outcome = Outcome::Pass;
     std::string measured;  // what the board reported, decoded, with the limits
     std::string detail;    // why it failed / was skipped
+    // Skipped although the config asks for it: not selected, manual items left out, or the run was stopped. The board
+    // as a whole must then not be called good.
+    bool leftOut = false;
+};
+
+// What to run; the defaults run every item. Items left out are reported as SKIP.
+struct RunOptions {
+    // One flag per QcRunner::Items() entry; empty = all items. Selecting a component also runs the ACK check of its IC.
+    std::vector<bool> selected;
+    bool skipManual = false;  // leave out the items that ask the operator
+    // Set to true from another thread to stop: the item in progress is finished (its output is turned off), the rest is
+    // not run. A Prompt that is waiting must return false by itself.
+    const std::atomic<bool>* cancel = nullptr;
 };
 
 // Runs every item, in config file order, against the main board. When a device does not ACK, its components are
@@ -52,9 +66,16 @@ public:
 
     const std::vector<TestItem>& Items() const { return items_; }
 
-    std::vector<ItemResult> Run(const Logger& onResult);
+    // One result per Items() entry, whatever the options leave out.
+    std::vector<ItemResult> Run(const Logger& onResult, const RunOptions& options = RunOptions{});
 
 private:
+    // Whether item `index` was asked for by RunOptions::selected.
+    bool IsSelected(size_t index, const RunOptions& options) const;
+    // Fills `r` as SKIP and returns true when item `index` must not run. `deadDevice` is the last device whose ACK
+    // check failed.
+    bool SkipItem(size_t index, const RunOptions& options, const Device* deadDevice, ItemResult& r) const;
+    bool Cancelled() const { return cancel_ != nullptr && cancel_->load(); }
     ItemResult RunItem(const TestItem& item);
 
     void RunAckCheck(const Device& d, ItemResult& r);
@@ -73,6 +94,7 @@ private:
     MainBoard& board_;
     Prompt prompt_;
     std::vector<TestItem> items_;
+    const std::atomic<bool>* cancel_ = nullptr;  // RunOptions::cancel of the run in progress
 };
 
 }  // namespace bt

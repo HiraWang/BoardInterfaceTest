@@ -19,68 +19,61 @@ const char* const kDirect = "直連";  // device not behind a multiplexer
 // Table columns, the same in the CSV (after the level column) and the .xlsx.
 const std::vector<std::string> kColumns = {"板卡 / 角色 / 零件",       "匯流排", "IC / 類型", "Addr", "MUX", "結果",
                                            "STM32 回傳數值 / 判定說明"};
-constexpr size_t kResultColumn = 5;
-constexpr size_t kDescriptionColumn = 6;
 
-enum class RowLevel { Board, Device, Component };
-
-struct ReportRow {
-    RowLevel level = RowLevel::Component;
-    Outcome outcome = Outcome::Skip;
-    std::vector<std::string> cells;  // kColumns
-};
-
-struct ReportTable {
-    std::vector<ReportRow> rows;
-    int pass = 0;  // counts of the test items: components and ACK checks
-    int fail = 0;
-    int skip = 0;
-
-    void Count(Outcome o) {
-        switch (o) {
-            case Outcome::Pass:
-                ++pass;
-                break;
-            case Outcome::Fail:
-                ++fail;
-                break;
-            case Outcome::Skip:
-                ++skip;
-                break;
-        }
-    }
-};
-
-// Outcome of a board or a device from those of its components.
+// Outcome of a board or a device from those of its items.
 struct Tally {
     bool anyPass = false;
     bool anyFail = false;
+    bool anyLeftOut = false;
+    bool anyPending = false;
 
-    void Add(Outcome o) {
-        if (o == Outcome::Pass) anyPass = true;
-        if (o == Outcome::Fail) anyFail = true;
+    // nullptr: the item has no result yet.
+    void Add(const ItemResult* r) {
+        if (r == nullptr) {
+            anyPending = true;
+            return;
+        }
+        if (r->outcome == Outcome::Pass) anyPass = true;
+        if (r->outcome == Outcome::Fail) anyFail = true;
+        if (r->leftOut) anyLeftOut = true;
     }
     void Add(const Tally& other) {
         anyPass = anyPass || other.anyPass;
         anyFail = anyFail || other.anyFail;
+        anyLeftOut = anyLeftOut || other.anyLeftOut;
+        anyPending = anyPending || other.anyPending;
     }
     Outcome Summary() const {
         if (anyFail) return Outcome::Fail;
         if (anyPass) return Outcome::Pass;
-        return Outcome::Skip;  // nothing ran: disabled or empty
+        return Outcome::Skip;  // nothing ran: disabled, left out or empty
+    }
+    const char* Text() const {
+        switch (Summary()) {
+            case Outcome::Pass:
+                return anyLeftOut ? "已測項目通過，部分項目未測" : "全部通過";
+            case Outcome::Fail:
+                return "有不良項目";
+            case Outcome::Skip:
+                return "未測試";
+        }
+        return "";
     }
 };
 
-const char* SummaryText(Outcome o) {
+void CountItem(ReportTable& table, const ItemResult* r) {
+    const Outcome o = r != nullptr ? r->outcome : Outcome::Skip;
     switch (o) {
         case Outcome::Pass:
-            return "全部通過";
+            ++table.pass;
+            break;
         case Outcome::Fail:
-            return "有不良項目";
+            ++table.fail;
+            break;
         case Outcome::Skip:
-            return "未測試";
+            ++table.skip;
+            break;
     }
-    return "";
 }
 
 const char* LevelText(RowLevel level) {
@@ -127,65 +120,11 @@ const ItemResult* ResultAt(const std::vector<ItemResult>& results, size_t index,
     return &r;
 }
 
-void SetSummary(ReportRow& row, Outcome o) {
-    row.outcome = o;
-    row.cells[kResultColumn] = ToString(o);
-    row.cells[kDescriptionColumn] = SummaryText(o);
-}
-
-ReportTable BuildTable(const TestConfig& config, const std::vector<ItemResult>& results) {
-    ReportTable table;
-    size_t next = 0;
-    for (const Board& b : config.boards) {
-        const size_t boardRow = table.rows.size();
-        table.rows.push_back(
-            {RowLevel::Board, Outcome::Skip, {b.name, OrNone(b.bus), OrNone(b.busType), kNone, kNone, "", ""}});
-        Tally boardTally;
-
-        for (const Device& d : b.devices) {
-            const size_t deviceRow = table.rows.size();
-            table.rows.push_back({RowLevel::Device,
-                                  Outcome::Skip,
-                                  {d.role, OrNone(b.bus), OrNone(d.ic), AddrText(d), MuxText(d), "", ""}});
-            Tally deviceTally;
-            std::string ackText;  // stays empty when the device has no ACK check
-
-            if (b.IsI2c()) {
-                const ItemResult* ack = ResultAt(results, next, b, d, kAckCheckName);
-                ++next;
-                Outcome ackOutcome = Outcome::Skip;
-                if (ack != nullptr) ackOutcome = ack->outcome;
-                if (ackOutcome == Outcome::Pass) ackText = "I2C ACK OK";
-                if (ackOutcome == Outcome::Fail) ackText = "NACK / 無回應 (" + Description(*ack) + ")";
-                deviceTally.Add(ackOutcome);
-                table.Count(ackOutcome);
-            }
-
-            for (const Component& c : d.components) {
-                const ItemResult* r = ResultAt(results, next, b, d, c.name);
-                ++next;
-                ReportRow row;
-                row.level = RowLevel::Component;
-                std::string description = "not run";
-                if (r != nullptr) {
-                    row.outcome = r->outcome;
-                    description = Description(*r);
-                }
-                row.cells = {c.name, kNone, ToString(c.kind), kNone, kNone, ToString(row.outcome), description};
-                table.rows.push_back(row);
-                deviceTally.Add(row.outcome);
-                table.Count(row.outcome);
-            }
-            SetSummary(table.rows[deviceRow], deviceTally.Summary());
-            if (!ackText.empty()) {
-                std::string& description = table.rows[deviceRow].cells[kDescriptionColumn];
-                description = ackText + "; " + description;
-            }
-            boardTally.Add(deviceTally);
-        }
-        SetSummary(table.rows[boardRow], boardTally.Summary());
-    }
-    return table;
+void SetSummary(ReportRow& row, const Tally& tally) {
+    row.outcome = tally.Summary();
+    row.pending = tally.anyPending;
+    row.cells[kReportResultColumn] = ToString(row.outcome);
+    row.cells[kReportDescriptionColumn] = tally.Text();
 }
 
 // ---------------------------------------------------------------------------
@@ -230,7 +169,9 @@ const char* const kSkipFill = "EEEEEE";
 const char* const kSkipText = "6C757D";
 const char* const kPassBanner = "28A745";
 const char* const kFailBanner = "DC3545";
+const char* const kIncompleteBanner = "FFF3CD";
 const char* const kBannerText = "FFFFFF";
+const char* const kIncompleteBannerText = "664D03";
 const char* const kTitleFill = "F2F2F2";
 
 // Cell styles of the rows with one outcome.
@@ -243,6 +184,7 @@ struct OutcomeStyles {
 struct ReportStyles {
     int bannerPass = 0;
     int bannerFail = 0;
+    int bannerIncomplete = 0;
     int title = 0;
     int header = 0;
     OutcomeStyles pass;
@@ -289,6 +231,9 @@ ReportStyles AddReportStyles(std::vector<XlsxStyle>& styles) {
     s.bannerPass = AddStyle(styles, banner);
     banner.fillColor = kFailBanner;
     s.bannerFail = AddStyle(styles, banner);
+    banner.fillColor = kIncompleteBanner;
+    banner.fontColor = kIncompleteBannerText;
+    s.bannerIncomplete = AddStyle(styles, banner);
 
     XlsxStyle title;
     title.fillColor = kTitleFill;
@@ -330,15 +275,6 @@ int LevelIndex(RowLevel level) {
     return 0;
 }
 
-// "FAIL (通過 27 / 失敗 8)", with the SKIP count only when there is one.
-std::string BannerText(const ReportTable& table) {
-    std::string text = table.fail == 0 ? "PASS" : "FAIL";
-    text += " (通過 " + std::to_string(table.pass) + " / 失敗 " + std::to_string(table.fail);
-    if (table.skip != 0) text += " / SKIP " + std::to_string(table.skip);
-    text += ")";
-    return text;
-}
-
 // One row whose first cell holds `text` and is merged across the table.
 XlsxRow SpanningRow(const std::string& text, int style, int height) {
     XlsxRow row;
@@ -368,7 +304,7 @@ XlsxRow TableRow(const ReportRow& r, const ReportStyles& styles) {
         cell.text = r.cells[col];
         if (col == 0) {
             cell.style = s.name[level];
-        } else if (col == kDescriptionColumn) {
+        } else if (col == kReportDescriptionColumn) {
             cell.style = s.left;
         } else {
             cell.style = s.center;
@@ -378,15 +314,25 @@ XlsxRow TableRow(const ReportRow& r, const ReportStyles& styles) {
     return row;
 }
 
-XlsxSheet BuildSheet(const ReportTable& table) {
+int BannerStyle(const ReportStyles& styles, Verdict verdict) {
+    switch (verdict) {
+        case Verdict::Pass:
+            return styles.bannerPass;
+        case Verdict::Fail:
+            return styles.bannerFail;
+        case Verdict::Incomplete:
+            return styles.bannerIncomplete;
+    }
+    return styles.bannerIncomplete;
+}
+
+XlsxSheet BuildSheet(const ReportTable& table, bool simulated) {
     XlsxSheet sheet;
     sheet.name = kSheetName;
     const ReportStyles styles = AddReportStyles(sheet.styles);
 
-    int bannerStyle = styles.bannerPass;
-    if (table.fail != 0) bannerStyle = styles.bannerFail;
     sheet.merges.push_back(SpanRange(sheet.rows.size()));
-    sheet.rows.push_back(SpanningRow(BannerText(table), bannerStyle, kBannerHeight));
+    sheet.rows.push_back(SpanningRow(VerdictText(table, simulated), BannerStyle(styles, table.verdict), kBannerHeight));
     sheet.merges.push_back(SpanRange(sheet.rows.size()));
     sheet.rows.push_back(SpanningRow(kTitle, styles.title, 0));
 
@@ -419,32 +365,131 @@ Status WriteFile(const std::string& path, const std::string& content) {
 
 }  // namespace
 
-std::string ReportBaseName(std::time_t startedAt) {
+std::string ReportBaseName(std::time_t startedAt, bool simulated) {
+    const std::string prefix = simulated ? "mock_report_" : "report_";
     char stamp[32] = {};
     const std::tm* local = std::localtime(&startedAt);
     if (local == nullptr || std::strftime(stamp, sizeof(stamp), "%Y%m%d_%H%M%S", local) == 0) {
-        return "report_unknown_time";
+        return prefix + "unknown_time";
     }
-    return std::string("report_") + stamp;
+    return prefix + stamp;
+}
+
+const std::vector<std::string>& ReportColumns() { return kColumns; }
+
+ReportTable BuildReportTable(const TestConfig& config, const std::vector<ItemResult>& results) {
+    ReportTable table;
+    Tally total;
+    size_t next = 0;  // QcRunner::Items() order
+    for (const Board& b : config.boards) {
+        const size_t boardRow = table.rows.size();
+        ReportRow board;
+        board.level = RowLevel::Board;
+        board.enabled = b.enabled;
+        board.cells = {b.name, OrNone(b.bus), OrNone(b.busType), kNone, kNone, "", ""};
+        table.rows.push_back(board);
+        Tally boardTally;
+
+        for (const Device& d : b.devices) {
+            const size_t deviceRow = table.rows.size();
+            ReportRow device;
+            device.level = RowLevel::Device;
+            device.enabled = b.enabled && d.enabled;
+            device.cells = {d.role, OrNone(b.bus), OrNone(d.ic), AddrText(d), MuxText(d), "", ""};
+            std::string ackText;  // stays empty when the device has no ACK result
+            Tally deviceTally;
+
+            if (b.IsI2c()) {
+                const ItemResult* ack = ResultAt(results, next, b, d, kAckCheckName);
+                device.itemIndex = static_cast<int>(next);
+                ++next;
+                if (ack != nullptr && ack->outcome == Outcome::Pass) ackText = "I2C ACK OK";
+                if (ack != nullptr && ack->outcome == Outcome::Fail) {
+                    ackText = "NACK / 無回應 (" + Description(*ack) + ")";
+                }
+                deviceTally.Add(ack);
+                CountItem(table, ack);
+            }
+            table.rows.push_back(device);
+
+            for (const Component& c : d.components) {
+                const ItemResult* r = ResultAt(results, next, b, d, c.name);
+                ReportRow row;
+                row.level = RowLevel::Component;
+                row.enabled = b.enabled && d.enabled;
+                row.itemIndex = static_cast<int>(next);
+                row.pending = r == nullptr;
+                ++next;
+                std::string description = "not run";
+                if (r != nullptr) {
+                    row.outcome = r->outcome;
+                    description = Description(*r);
+                }
+                row.cells = {c.name, kNone, ToString(c.kind), kNone, kNone, ToString(row.outcome), description};
+                table.rows.push_back(row);
+                deviceTally.Add(r);
+                CountItem(table, r);
+            }
+
+            SetSummary(table.rows[deviceRow], deviceTally);
+            if (!ackText.empty()) {
+                std::string& description = table.rows[deviceRow].cells[kReportDescriptionColumn];
+                description = ackText + "; " + description;
+            }
+            boardTally.Add(deviceTally);
+        }
+        SetSummary(table.rows[boardRow], boardTally);
+        total.Add(boardTally);
+    }
+
+    if (total.anyFail) {
+        table.verdict = Verdict::Fail;
+    } else if (total.anyLeftOut || total.anyPending) {
+        table.verdict = Verdict::Incomplete;
+    }
+    return table;
+}
+
+std::string VerdictText(const ReportTable& table, bool simulated) {
+    std::string text;
+    if (simulated) text = "模擬 ";
+    switch (table.verdict) {
+        case Verdict::Pass:
+            text += "PASS";
+            break;
+        case Verdict::Fail:
+            text += "FAIL";
+            break;
+        case Verdict::Incomplete:
+            text += "未完整測試";
+            break;
+    }
+    text += " (通過 " + std::to_string(table.pass) + " / 失敗 " + std::to_string(table.fail);
+    if (table.skip != 0) text += " / SKIP " + std::to_string(table.skip);
+    text += ")";
+    return text;
 }
 
 std::string FormatCsvReport(const TestConfig& config, const std::vector<ItemResult>& results) {
     std::string out = "\xEF\xBB\xBF";  // UTF-8 BOM
     AppendCsvRow(out, "層級", kColumns);
-    for (const ReportRow& row : BuildTable(config, results).rows) AppendCsvRow(out, LevelText(row.level), row.cells);
+    for (const ReportRow& row : BuildReportTable(config, results).rows) {
+        AppendCsvRow(out, LevelText(row.level), row.cells);
+    }
     return out;
 }
 
-std::string FormatXlsxReport(const TestConfig& config, const std::vector<ItemResult>& results) {
-    return BuildXlsx(BuildSheet(BuildTable(config, results)));
+std::string FormatXlsxReport(const TestConfig& config, const std::vector<ItemResult>& results, bool simulated) {
+    return BuildXlsx(BuildSheet(BuildReportTable(config, results), simulated));
 }
 
 Status WriteCsvReport(const std::string& path, const TestConfig& config, const std::vector<ItemResult>& results) {
     return WriteFile(path, FormatCsvReport(config, results));
 }
 
-Status WriteXlsxReport(const std::string& path, const TestConfig& config, const std::vector<ItemResult>& results) {
-    return WriteFile(path, FormatXlsxReport(config, results));
+Status WriteXlsxReport(const std::string& path, const TestConfig& config, const std::vector<ItemResult>& results,
+                       bool simulated) {
+    return WriteFile(path, FormatXlsxReport(config, results, simulated));
 }
 
 }  // namespace bt

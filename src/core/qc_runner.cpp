@@ -91,34 +91,62 @@ QcRunner::QcRunner(MainBoard& board, const TestConfig& config, Prompt prompt)
     }
 }
 
-std::vector<ItemResult> QcRunner::Run(const Logger& onResult) {
+bool QcRunner::IsSelected(size_t index, const RunOptions& options) const {
+    if (options.selected.empty()) return true;
+    if (index < options.selected.size() && options.selected[index]) return true;
+    if (items_[index].component != nullptr) return false;
+
+    // An ACK check also runs when any component of its device, listed right after it, is selected.
+    for (size_t i = index + 1; i < items_.size() && i < options.selected.size(); ++i) {
+        if (items_[i].device != items_[index].device) break;
+        if (options.selected[i]) return true;
+    }
+    return false;
+}
+
+bool QcRunner::SkipItem(size_t index, const RunOptions& options, const Device* deadDevice, ItemResult& r) const {
+    const TestItem& item = items_[index];
+    const bool isManual = item.component != nullptr && IsManual(item.component->kind);
+    if (!item.enabled) {
+        r.detail = "disabled in the config";
+    } else if (!IsSelected(index, options)) {
+        r.detail = "not selected";
+        r.leftOut = true;
+    } else if (item.component != nullptr && item.device == deadDevice) {
+        r.detail = "not tested, the IC did not pass I2C_PING";
+    } else if (options.skipManual && isManual) {
+        r.detail = "manual items are left out";
+        r.leftOut = true;
+    } else if (Cancelled()) {
+        r.detail = "not tested, the run was stopped";
+        r.leftOut = true;
+    } else {
+        return false;
+    }
+    r.outcome = Outcome::Skip;
+    return true;
+}
+
+std::vector<ItemResult> QcRunner::Run(const Logger& onResult, const RunOptions& options) {
+    cancel_ = options.cancel;
     std::vector<ItemResult> results;
     const Device* deadDevice = nullptr;  // the last device whose ACK check failed
-    for (const TestItem& item : items_) {
+    for (size_t i = 0; i < items_.size(); ++i) {
+        const TestItem& item = items_[i];
         ItemResult r;
-        if (item.component != nullptr && item.device == deadDevice) {
-            r.id = item.id;
-            r.outcome = Outcome::Skip;
-            r.detail = "not tested, the IC did not pass I2C_PING";
-        } else {
-            r = RunItem(item);
-        }
+        r.id = item.id;
+        if (!SkipItem(i, options, deadDevice, r)) r = RunItem(item);
         if (item.component == nullptr && r.outcome == Outcome::Fail) deadDevice = item.device;
         if (onResult) onResult(r);
         results.push_back(r);
     }
+    cancel_ = nullptr;
     return results;
 }
 
 ItemResult QcRunner::RunItem(const TestItem& item) {
     ItemResult r;
     r.id = item.id;
-    if (!item.enabled) {
-        r.outcome = Outcome::Skip;
-        r.detail = "disabled in the config";
-        return r;
-    }
-
     const Device& d = *item.device;
     if (item.component == nullptr) {
         RunAckCheck(d, r);
@@ -231,9 +259,17 @@ void QcRunner::RunManual(const TestItem& item, ItemResult& r) {
         return;
     }
 
-    const bool confirmed = prompt_ ? prompt_(item.id, c.prompt) : false;
-    r.measured += confirmed ? ", operator: YES" : ", operator: NO";
-    if (!confirmed) Fail(r, "operator did not confirm the action");
+    bool confirmed = false;
+    if (prompt_ && !Cancelled()) confirmed = prompt_(item.id, c.prompt);
+    if (!confirmed && Cancelled()) {
+        // Nobody judged the part, so it is neither good nor bad.
+        r.outcome = Outcome::Skip;
+        r.detail = "the run was stopped before the operator answered";
+        r.leftOut = true;
+    } else {
+        r.measured += confirmed ? ", operator: YES" : ", operator: NO";
+        if (!confirmed) Fail(r, "operator did not confirm the action");
+    }
 
     Status off = SetManualOutput(d, c, false);
     if (!off.Ok()) Fail(r, "turning off failed: " + off.Describe());

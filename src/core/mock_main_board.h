@@ -44,7 +44,10 @@ public:
 
     Status Write(const uint8_t* data, size_t len) override;
     Result<size_t> Read(uint8_t* buf, size_t maxLen, int timeoutMs) override;
-    void DiscardInput() override { rx_.clear(); }
+    void DiscardInput() override {
+        rx_.clear();
+        pending_.clear();  // a new request starts here, whatever incomplete bytes were sent before
+    }
 
 private:
     std::shared_ptr<MockMainBoard> board_;

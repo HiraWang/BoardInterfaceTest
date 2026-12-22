@@ -8,6 +8,11 @@ namespace bt {
 
 namespace {
 
+// ExchangeRaw(): how long to wait for the first byte, and the silence that ends the answer.
+constexpr int kRawFirstByteMs = 500;
+constexpr int kRawQuietMs = 80;
+constexpr size_t kRawMaxSize = 4096;  // a line that never goes quiet must not keep us here
+
 // Big-endian field readers; the caller has checked the payload size.
 uint16_t ReadU16(const Bytes& data, size_t pos) { return static_cast<uint16_t>((data[pos] << 8) | data[pos + 1]); }
 
@@ -110,6 +115,26 @@ Result<Response> MainBoard::Transact(uint8_t scmd, const Bytes& payload) {
     if (!written.Ok()) return Result<Response>::Fail(written);
 
     return ReceiveResponse(request);
+}
+
+Result<Bytes> MainBoard::ExchangeRaw(const Bytes& data) {
+    transport_->DiscardInput();
+    if (trace_) trace_("TX", data);
+    Status written = transport_->Write(data.data(), data.size());
+    if (!written.Ok()) return Result<Bytes>::Fail(written);
+
+    Bytes received;
+    uint8_t chunk[256];
+    int waitMs = kRawFirstByteMs;
+    while (received.size() < kRawMaxSize) {
+        Result<size_t> got = transport_->Read(chunk, sizeof(chunk), waitMs);
+        if (!got.Ok()) return Result<Bytes>::Fail(got.status);
+        if (got.value == 0) break;
+        received.insert(received.end(), chunk, chunk + got.value);
+        waitMs = kRawQuietMs;
+    }
+    if (trace_ && !received.empty()) trace_("RX", received);
+    return Result<Bytes>::Success(received);
 }
 
 Status MainBoard::Call(uint8_t scmd, const Bytes& request, size_t minResponseSize, Bytes& payload) {

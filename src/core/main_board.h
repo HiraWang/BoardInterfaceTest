@@ -67,6 +67,10 @@ public:
     // Raw exchange. Fails only on transport / framing errors; a STATUS != OK reply is returned as is.
     Result<Response> Transact(uint8_t scmd, const Bytes& payload);
 
+    // Debugging only: writes `data` as is (no address, no CRC added) and returns whatever arrives, until the line has
+    // been quiet for a moment. An empty value means no answer.
+    Result<Bytes> ExchangeRaw(const Bytes& data);
+
     Result<PowerReading> ReadPowerStatus();
     Result<uint8_t> I2cPing(const I2cTarget& target);  // ACK_OK flag
     Status GpioWrite(uint16_t mask, uint16_t value);

@@ -13,7 +13,7 @@ boardtest run --port COM22
  └ main() ─ ParseArgs ─ CmdRun                          main.cpp
      ├ LoadConfig  → LoadTestConfig(JSON)               test_config.cpp   JSON → TestConfig
      ├ ResolveConnection                                main.cpp          uart_master + CLI overrides
-     ├ OpenBoard                                        main.cpp          compute ADDR, open port, build MainBoard
+     ├ OpenBoard → OpenMainBoard                        connection.cpp    compute ADDR, open port, build MainBoard
      └ RunQc → QcRunner                                 main.cpp
          ├ QcRunner constructor                         qc_runner.cpp     flatten config into TestItem list
          └ Run → RunItem → RunAdcPower                  qc_runner.cpp
@@ -65,7 +65,7 @@ JSON 解析成 `TestConfig`。這個測項對應的內容：
 **3. 決定連線參數**（`ResolveConnection()`，`main.cpp`）
 先取 config 的 `uart_master`（`COM22`、`921600`、`mod_id 0x03`、`mcu_id 0x10`），命令列有給的話再覆寫。
 
-**4. 建立 MainBoard**（`OpenBoard()`，`main.cpp`）
+**4. 建立 MainBoard**（`OpenBoard()`，`main.cpp` → `OpenMainBoard()`，`connection.cpp`）
 - 計算 slave 位址：`proto::SlaveAddress(0x03, 0x10)` = `(1 + 3×31 + 16) & 0xFF` = **0x6E**，就是封包的 ADDR。
 - 開啟序列埠（`--mock` 時改用模擬主板），建立 `MainBoard(transport, 0x6E)`。
 - 設定 timeout；有 `--verbose` 時設定 trace，印出每個 TX / RX 封包。
@@ -128,7 +128,7 @@ TX  6E 44 03 10 00 00 F9 1B
 以 Big-Endian 讀出 5 個 uint16（mV）與 1 個 uint8，回傳 `PowerReading`。
 
 **14. 判定與報告**（`RunAdcPower()` → `RunQc()`）
-`RunAdcPower` 依 key 取值、換算伏特、與範圍比對；`Run()` 每完成一個測項就透過 `onResult` 呼叫 `PrintResult` 印出一行，全部跑完後統計 PASS / FAIL / SKIP 並決定退出碼，最後以 `WriteCsvReport()`、`WriteXlsxReport()`（`report.cpp`）把所有結果寫成 `report/report_<日期>_<時間>.csv` 與 `.xlsx`。
+`RunAdcPower` 依 key 取值、換算伏特、與範圍比對；`Run()` 每完成一個測項就透過 `onResult` 呼叫 `PrintResult` 印出一行，全部跑完後統計 PASS / FAIL / SKIP 並決定退出碼，最後以 `WriteCsvReport()`、`WriteXlsxReport()`（`report.cpp`）把所有結果寫成 `report/report_<日期>_<時間>.csv` 與 `.xlsx`（模擬主板為 `mock_report_…`）。
 
 實際的回覆封包：
 

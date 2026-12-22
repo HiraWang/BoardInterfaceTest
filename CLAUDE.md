@@ -3,7 +3,7 @@
 ## 1. 專案概覽與溝通規範
 - **語言**：與使用者溝通、撰寫文件（`README.md`、`docs/`）一律使用**繁體中文**；程式碼與註解一律使用**英文**。
 - **目標**：PC 端 C++20 QC 測試程式。依測試 config（JSON）透過序列埠對主板 MB_MCU_V2.2 送 IQC 協定（FUNC 0x44）指令，檢測主板與子板 DB_LED_DRIVER_V3.0、DB_MCU_P_M_S_V3.0 的電源與零件。**硬體與主板韌體由合作工程師負責，本專案只做 PC 端。**
-- **現況**：命令列程式已完成，僅以模擬主板（Mock）驗證，尚未接真實主板。協定有多處由 PC 端暫定，待確認事項見 `docs/OPEN_ITEMS.md`。之後再用 Qt 做 GUI，需求見 `docs/GUI.md`。
+- **現況**：命令列程式已完成，僅以模擬主板（Mock）驗證，尚未接真實主板。協定有多處由 PC 端暫定，待確認事項見 `docs/OPEN_ITEMS.md`。Qt GUI（`boardtest_gui`）初版已完成，同樣只以 Mock 驗證，見 `docs/GUI.md`。
 - **依據文件**：合作工程師提供的規格書、協定文件與 config 原檔在專案外的 `../BoardInterfaceTest Doc/`；協定整理在 `docs/PROTOCOL.md`，config 放在 `config/`。
 
 ## 2. 嚴格禁區（Guardrails）
@@ -17,11 +17,13 @@
 - **目錄職責**：
   - `src/core/`：`bt_core` 靜態庫，不依賴 Qt（未來 GUI 直接重用）。
   - `src/cli/`：命令列程式 `boardtest`。
+  - `src/gui/`：Qt GUI `boardtest_gui`（`BT_BUILD_GUI=ON` 才建置）。QtWidgets 手寫布局，不用 QML；共用元件類別以 `Cytesi` 開頭（如 `CytesiTree`）。只參考 `MCUControllerCPP` 的配色與風格，不複製其程式碼、圖示與 MET logo。
   - `config/`：測試 config（合作工程師提供，修改前要先確認）。
-  - `docs/`：`PROTOCOL.md`（通訊協定）、`OPEN_ITEMS.md`（待確認事項）、`GUI.md`（GUI 需求，CLI 功能確認後再實作）、`FLOW.md`（以第一個測項為例，說明命令列到封包、回覆解析與判定的呼叫流程）。
+  - `docs/`：`PROTOCOL.md`（通訊協定）、`OPEN_ITEMS.md`（待確認事項）、`GUI.md`（GUI 需求與開發方式）、`FLOW.md`（以第一個測項為例，說明命令列到封包、回覆解析與判定的呼叫流程）。
 - **單向依賴鏈**：
   `main.cpp` → `QcRunner` → `MainBoard` → `frame` / `protocol` → `ITransport` ← `SerialPort` / `MockTransport`（含 `MockMainBoard`）；`QcRunner` 另讀 `TestConfig`（`test_config` → `json`）。
   - `MainBoard`：唯一對主板的 API，一次呼叫 = 一筆請求與回應；上層不得自己組封包。
+  - `connection`：連線設定與開啟主板（真實或 Mock），CLI 與 GUI 共用。
   - `protocol.h`：PC 端唯一定義指令代碼、狀態碼、回覆長度與 slave 位址公式的地方。
   - `QcRunner`：config 的每個 component 是一個測項；新增 `kind` 時在 `RunItem()` 分派。
 - **協定與硬體慣例**：
@@ -78,6 +80,7 @@
    <scratchpad>/build-msvc/boardtest selftest
    <scratchpad>/build-msvc/boardtest selftest --inject-fault
    ```
+   - 修改 `src/gui/` 或 GUI 用到的 core 介面時，兩個編譯器都要再以 `-DBT_BUILD_GUI=ON` 編譯，並加上 `-DCMAKE_PREFIX_PATH=C:/Qt/6.5.3/mingw_64`（g++）或 `C:/Qt/6.5.3/msvc2019_64`（MSVC）。含 `=` 的參數不能經由 `cmd //c` 傳給 `.bat`，要直接寫在 `.bat` 裡。
    - 不要用 `cmd //c "\"...vcvars64.bat\" ... && ..."` 這種單行寫法：Git Bash（MSYS）會把引號轉義弄壞，cmd 找不到檔案。
    - Qt 附帶的 CMake 3.30 不認得 VS 18，無法改用 Visual Studio generator 來省掉 vcvars。
    - `selftest` 兩個編譯器都要跑，輸出應逐位元組相同。

@@ -18,14 +18,35 @@ src/core/   不依賴 Qt 的核心函式庫 bt_core（之後的 Qt GUI 直接重
   report.*                測試結果輸出成 CSV 與 .xlsx 報告
   xlsx_writer.*           最小的 .xlsx 輸出（不壓縮的 zip + XML），欄寬依資料長度調整
   mock_main_board.*       模擬主板，沒有硬體也能跑完整流程
+  connection.*            連線設定，開啟真實或模擬主板（命令列與之後的 GUI 共用）
 src/cli/main.cpp          命令列程式 boardtest
+src/gui/                  Qt GUI boardtest_gui（main_window、qc_worker、views/ 畫面區塊、widgets/ 共用元件）
 config/                   測試 config（test_config_3boards.json，合作工程師提供）
-docs/                     PROTOCOL.md（通訊協定）、OPEN_ITEMS.md（待確認事項）、GUI.md（GUI 需求）、FLOW.md（呼叫流程：命令列到封包）
+docs/                     PROTOCOL.md（通訊協定）、OPEN_ITEMS.md（待確認事項）、GUI.md（GUI 需求與設計）、FLOW.md（呼叫流程：命令列到封包）
 ```
 
 ## 建置（VS Code）
 
-用 VS Code 開啟此資料夾即可，`.vscode/settings.json` 與 `CMakePresets.json` 沿用 MCUControllerCPP 的設定（Ninja、MSVC 14.29.30133、x64-release）。Qt 在 `BT_BUILD_GUI=ON` 時才會被尋找，目前不需要。執行檔在 `out/build/x64-release/boardtest.exe`；每次 build 都會把專案的 `config/` 複製到執行檔旁邊（`out/build/x64-release/config/`），所以要改 config 請改專案根目錄那份，執行檔旁的會被覆蓋。
+用 VS Code 開啟此資料夾即可，`.vscode/settings.json` 與 `CMakePresets.json` 沿用 MCUControllerCPP 的設定（Ninja、MSVC 14.29.30133、x64-release）。Qt 在 `BT_BUILD_GUI=ON` 時才會被尋找，預設只建置命令列程式。執行檔在 `out/build/x64-release/boardtest.exe`；每次 build 都會把專案的 `config/` 複製到執行檔旁邊（`out/build/x64-release/config/`），所以要改 config 請改專案根目錄那份，執行檔旁的會被覆蓋。
+
+### 建置 GUI
+
+需要 Qt 6.5.3（msvc2019_64）。在 VS Code 按 `Ctrl+Shift+P` 執行「CMake: Edit CMake Cache (UI)」，勾選 `BT_BUILD_GUI` 後存檔，再建置一次。設定會留在 build 目錄，不需每次設定。執行檔是 `out/build/x64-release/boardtest_gui.exe`，Qt 的 DLL 會自動複製到旁邊，可以直接點兩下執行。
+
+## GUI（boardtest_gui）
+
+與 `boardtest` 使用相同的測項、判定、config 與報告資料夾。兩者不能同時開啟同一個 COM port。
+
+1. 選擇 COM port，按「開啟 UART1」。沒有主板時選「模擬主板」，可以操作完整流程。
+2. 按「全板測試」；或在清單選取板卡、IC、零件（可用 Ctrl / Shift 多選）後按「單測選取項」。
+3. 人工確認項目會跳出對話框，按 YES 或 NO；關閉對話框視為 NO。
+4. 橫幅顯示結果，報告自動存到 `report/`。只測一部分或中途停止時顯示「未完整測試」，不會顯示 PASS。
+
+| 參數 | 說明 |
+|---|---|
+| `--config FILE` | 啟動時載入的 config，預設為執行檔旁的 `config/test_config_3boards.json` |
+
+「模擬主板」固定列在 COM port 選單最後，不會自動選到。使用時橫幅與 `.xlsx` 報告都標示「模擬」（例如「模擬 PASS」），報告檔名為 `mock_report_<日期>_<時間>`，不會與真實測試的報告混淆。`.csv` 只從檔名區分。
 
 ## 釋出給 QC 廠商
 
@@ -39,6 +60,7 @@ cmake --install out/build/x64-release
 
 ```
 boardtest.exe
+boardtest_gui.exe、Qt 的 DLL 與外掛資料夾（有建置 GUI 時）
 msvcp140.dll、vcruntime140.dll、vcruntime140_1.dll 等 10 個 MSVC runtime DLL
 config/test_config_3boards.json
 ```
@@ -87,7 +109,7 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 
 ### 測試報告
 
-`run` 與 `selftest`（含 `--inject-fault`）每次跑完都會把結果存成兩個檔案：`<執行檔資料夾>/report/report_<YYYYMMDD>_<HHMMSS>.csv`（給程式讀取）與同名的 `.xlsx`（給人看）。時間為該次測試開始的本機時間，`report/` 不存在時會自動建立，已列入 `.gitignore`。
+`run` 與 `selftest`（含 `--inject-fault`）每次跑完都會把結果存成兩個檔案：`<執行檔資料夾>/report/report_<YYYYMMDD>_<HHMMSS>.csv`（給程式讀取）與同名的 `.xlsx`（給人看）。使用模擬主板時（`selftest`、`run --mock`、GUI 的「模擬主板」），檔名改為 `mock_report_…`，`.xlsx` 橫幅標示「模擬」。時間為該次測試開始的本機時間，`report/` 不存在時會自動建立，已列入 `.gitignore`。
 
 版面依合作工程師提供的操作畫面範本，依 config 順序排成三層樹狀：板卡 → IC（device）→ 零件（component，即測項）。
 
@@ -102,7 +124,7 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 | STM32 回傳數值 / 判定說明 | 彙總說明 | 彙總說明 | 讀到的數值與判定範圍；失敗或 SKIP 時以 `; ` 接上原因 |
 
 - 板卡與 IC 列的結果由底下的零件彙總：有任何 FAIL 就是 FAIL（「有不良項目」），否則有 PASS 就是 PASS（「全部通過」），全部 SKIP 時為 SKIP（「未測試」）。I2C 板卡的 IC 列另包含 `I2C_PING` 的結果，說明欄前面會加上「I2C ACK OK」或「NACK / 無回應」。
-- `.xlsx`：最上方是整體結果的橫幅（PASS 綠底、FAIL 紅底，括號內為測項（含 `I2C_PING`）的通過 / 失敗數，有 SKIP 時一併列出），接著是標題列與欄位名稱（捲動時固定）；每列依結果著色（PASS 綠、FAIL 紅、SKIP 灰），名稱依層級縮排，IC 與零件列可用 Excel 左側的 +/- 收合；各欄欄寬依該欄最長的資料調整（中文字算兩個字元寬）。
+- `.xlsx`：最上方是整體結果的橫幅（PASS 綠底、FAIL 紅底、「未完整測試」黃底，括號內為測項（含 `I2C_PING`）的通過 / 失敗數，有 SKIP 時一併列出），接著是標題列與欄位名稱（捲動時固定）；每列依結果著色（PASS 綠、FAIL 紅、SKIP 灰），名稱依層級縮排，IC 與零件列可用 Excel 左側的 +/- 收合；各欄欄寬依該欄最長的資料調整（中文字算兩個字元寬）。
 - CSV：與 `.xlsx` 表格相同的列與欄，最前面多一個「層級」欄（板卡、IC、零件），沒有橫幅、標題與顏色。UTF-8（含 BOM，Excel 直接開啟中文不會亂碼）、CRLF 換行，含逗號或引號的欄位依 RFC 4180 加上引號。
 - 數值與原因的文字與終端機相同（英文）。寫檔失敗只在 stderr 顯示 warning，不影響退出碼。板子序號、操作員尚未記錄（見 `docs/OPEN_ITEMS.md` #24）。
 
@@ -141,4 +163,4 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 
 - **尚未驗證**：全部測項只在模擬主板上驗證過，尚未接真實主板與時序。協定問題已由合作工程師全部回覆，見 `docs/OPEN_ITEMS.md`。
 - **已驗證**：g++（Qt MinGW 11.2）與 MSVC 14.29.30133 編譯零警告，`selftest` 與 `--inject-fault` 結果正確。VS Code（`CMakePresets.json` + `.vscode/settings.json`）與命令列（vcvars 加 Ninja）兩種建置方式都能正常建置與執行。
-- **之後**：用 Qt 建 GUI，重用 `bt_core`；需求與開始的前提見 `docs/GUI.md`。
+- **GUI**：初版已完成，只以模擬主板操作過；真實主板先用 `boardtest` 測過後再用 GUI。設計見 `docs/GUI.md`。

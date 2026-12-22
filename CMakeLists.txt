@@ -7,8 +7,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 project(BoardInterfaceTest CXX)
 
 # The CLI and core library have no Qt dependency.
-# Turn this on when the GUI is added (src/gui), it reuses the same bt_core library.
-option(BT_BUILD_GUI "Build the Qt GUI (not implemented yet)" OFF)
+# Turn this on to build the GUI (src/gui) as well, it reuses the same bt_core library.
+option(BT_BUILD_GUI "Build the Qt GUI (boardtest_gui)" OFF)
 
 # ---------------------------------------------------------------------------
 # core library: transport / framing / main board API / config / QC runner / mock board
@@ -37,7 +37,9 @@ add_library(bt_core STATIC
 	src/core/xlsx_writer.h
 	src/core/xlsx_writer.cpp
 	src/core/mock_main_board.h
-	src/core/mock_main_board.cpp)
+	src/core/mock_main_board.cpp
+	src/core/connection.h
+	src/core/connection.cpp)
 
 target_include_directories(bt_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
@@ -91,19 +93,69 @@ if (MSVC)
 endif()
 
 # ---------------------------------------------------------------------------
-# GUI (later): same Qt setup as MCUControllerCPP
+# GUI: QtWidgets, same Qt setup as MCUControllerCPP
 # ---------------------------------------------------------------------------
 if (BT_BUILD_GUI)
 	set(CMAKE_AUTOMOC ON)
-	set(CMAKE_AUTORCC ON)
-	set(CMAKE_AUTOUIC ON)
 
-	set(CMAKE_PREFIX_PATH $ENV{QTDIR})
+	if (DEFINED ENV{QTDIR})
+		set(CMAKE_PREFIX_PATH $ENV{QTDIR})
+	endif()
 
 	find_package(Qt6 COMPONENTS Widgets Core Gui REQUIRED)
 
 	qt_standard_project_setup()
 
-	# qt_add_executable(boardtest_gui src/gui/main.cpp ...)
-	# target_link_libraries(boardtest_gui PRIVATE bt_core Qt6::Widgets Qt6::Core Qt6::Gui)
+	qt_add_executable(boardtest_gui WIN32
+		src/gui/main.cpp
+		src/gui/main_window.h
+		src/gui/main_window.cpp
+		src/gui/qc_worker.h
+		src/gui/qc_worker.cpp
+		src/gui/views/command_view.h
+		src/gui/views/command_view.cpp
+		src/gui/views/confirm_dialog.h
+		src/gui/views/confirm_dialog.cpp
+		src/gui/views/connection_view.h
+		src/gui/views/connection_view.cpp
+		src/gui/views/log_view.h
+		src/gui/views/log_view.cpp
+		src/gui/views/result_banner.h
+		src/gui/views/result_banner.cpp
+		src/gui/views/test_tree_view.h
+		src/gui/views/test_tree_view.cpp
+		src/gui/widgets/color.h
+		src/gui/widgets/cytesi_button.h
+		src/gui/widgets/cytesi_button.cpp
+		src/gui/widgets/cytesi_card.h
+		src/gui/widgets/cytesi_card.cpp
+		src/gui/widgets/cytesi_check_box.h
+		src/gui/widgets/cytesi_check_box.cpp
+		src/gui/widgets/cytesi_combo_box.h
+		src/gui/widgets/cytesi_combo_box.cpp
+		src/gui/widgets/cytesi_dialog.h
+		src/gui/widgets/cytesi_dialog.cpp
+		src/gui/widgets/cytesi_line_edit.h
+		src/gui/widgets/cytesi_line_edit.cpp
+		src/gui/widgets/cytesi_tree.h
+		src/gui/widgets/cytesi_tree.cpp)
+
+	target_link_libraries(boardtest_gui PRIVATE bt_core Qt6::Widgets Qt6::Core Qt6::Gui)
+
+	# config/ is copied by boardtest_config, both programs are in the same folder.
+	add_dependencies(boardtest_gui boardtest_config)
+
+	# Put the Qt DLLs beside the exe, so it can be started by a double click; the install folder gets them too.
+	if (WIN32)
+		get_target_property(BT_QMAKE Qt6::qmake IMPORTED_LOCATION)
+		get_filename_component(BT_QT_BIN "${BT_QMAKE}" DIRECTORY)
+		set(BT_DEPLOY "${BT_QT_BIN}/windeployqt.exe" --no-translations --no-compiler-runtime --no-opengl-sw
+			--no-system-d3d-compiler)
+		add_custom_command(TARGET boardtest_gui POST_BUILD
+			COMMAND ${BT_DEPLOY} --verbose 0 $<TARGET_FILE:boardtest_gui>
+			COMMENT "Copying the Qt DLLs next to boardtest_gui")
+		install(TARGETS boardtest_gui RUNTIME DESTINATION .)
+		install(CODE "execute_process(COMMAND ${BT_DEPLOY} --verbose 0 \"\${CMAKE_INSTALL_PREFIX}/boardtest_gui.exe\"
+			COMMAND_ERROR_IS_FATAL ANY)")
+	endif()
 endif()

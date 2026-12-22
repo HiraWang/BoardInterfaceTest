@@ -23,9 +23,9 @@
 #include <windows.h>
 #endif
 
+#include "core/connection.h"
 #include "core/hex.h"
 #include "core/main_board.h"
-#include "core/mock_main_board.h"
 #include "core/protocol.h"
 #include "core/qc_runner.h"
 #include "core/report.h"
@@ -36,10 +36,9 @@ using namespace bt;
 
 namespace {
 
-// Defaults, keep in sync with the help text and README.md.
+// Defaults, keep in sync with the help text and README.md (kDefaultTimeoutMs is in core/connection.h).
 // The default config and the reports are beside boardtest.exe, wherever the command is run from.
 const char* const kDefaultConfigPath = "config/test_config_3boards.json";  // relative to the executable
-constexpr int kDefaultTimeoutMs = 2000;                                    // wait for one reply frame
 const char* const kReportDir = "report";  // relative to the executable: report_<date>_<time>.csv / .xlsx
 
 // Folder holding the running executable; falls back to the folder of argv[0].
@@ -154,21 +153,14 @@ void Usage() {
 // ---------------------------------------------------------------------------
 // connection
 // ---------------------------------------------------------------------------
-struct Connection {
-    SerialConfig serial;
-    uint8_t modId = 0;
-    uint8_t mcuId = 0;
-    int timeoutMs = kDefaultTimeoutMs;
-};
-
 // uart_master of the config, then the command line overrides.
 bool ResolveConnection(const Args& a, const TestConfig& config, Connection& out) {
-    out.serial.port = a.Get("--port", config.uart.port);
-    out.serial.baud = config.uart.baud;
+    out = DefaultConnection(config);
+    out.serial.port = a.Get("--port", out.serial.port);
     out.serial.dtr = a.Flag("--dtr");
     out.serial.rts = a.Flag("--rts");
-    uint32_t modId = config.uart.modId;
-    uint32_t mcuId = config.uart.mcuId;
+    uint32_t modId = out.modId;
+    uint32_t mcuId = out.mcuId;
     uint32_t timeout = kDefaultTimeoutMs;
     const bool ok = a.GetUint("--baud", 0x7FFFFFFF, out.serial.baud) && a.GetUint("--mod-id", 255, modId) &&
                     a.GetUint("--mcu-id", 255, mcuId) && a.GetUint("--timeout", 600000, timeout);
@@ -182,40 +174,19 @@ void PrintFrame(const std::string& dir, const Bytes& frame) {
     std::printf("    %s %s\n", dir.c_str(), ToHex(frame).c_str());
 }
 
-// Chips of every device of the config answer on the simulated board.
-std::shared_ptr<MockMainBoard> MakeMock(const TestConfig& config, uint8_t slaveAddr, bool injectFault) {
-    std::shared_ptr<MockMainBoard> mock = std::make_shared<MockMainBoard>(slaveAddr);
-    for (const Board& b : config.boards) {
-        for (const Device& d : b.devices) {
-            I2cTarget target;
-            target.bus = d.busId;
-            target.muxAddr = d.muxAddr;
-            target.muxCh = d.muxCh;
-            target.addr = d.addr;
-            mock->AddChip(target);
-        }
-    }
-    mock->SetInjectFault(injectFault);
-    return mock;
-}
-
 std::unique_ptr<MainBoard> OpenBoard(const Connection& conn, bool useMock, const TestConfig& config, bool injectFault,
                                      bool verbose) {
-    const uint8_t slaveAddr = proto::SlaveAddress(conn.modId, conn.mcuId);
-    std::unique_ptr<ITransport> transport;
+    std::unique_ptr<MainBoard> board;
     if (useMock) {
-        transport = std::make_unique<MockTransport>(MakeMock(config, slaveAddr, injectFault));
+        board = OpenMockMainBoard(conn, config, injectFault);
     } else {
-        Result<std::unique_ptr<SerialPort>> port = SerialPort::Open(conn.serial);
-        if (!port.Ok()) {
-            std::fprintf(stderr, "error: %s\n", port.status.Describe().c_str());
+        Result<std::unique_ptr<MainBoard>> opened = OpenMainBoard(conn);
+        if (!opened.Ok()) {
+            std::fprintf(stderr, "error: %s\n", opened.status.Describe().c_str());
             return nullptr;
         }
-        transport = std::move(port.value);
+        board = std::move(opened.value);
     }
-
-    std::unique_ptr<MainBoard> board = std::make_unique<MainBoard>(std::move(transport), slaveAddr);
-    board->SetTimeoutMs(conn.timeoutMs);
     if (verbose) board->SetTrace(PrintFrame);
     return board;
 }
@@ -302,10 +273,16 @@ void PrintReportSaved(const std::string& path, const Status& saved) {
     }
 }
 
-int RunQc(MainBoard& board, const TestConfig& config, const QcRunner::Prompt& prompt, const std::string& link,
-          const std::filesystem::path& exeDir) {
+// "COM22 @ 921600"
+std::string LinkText(const Connection& conn, bool useMock) {
+    if (useMock) return "simulated main board";
+    return conn.serial.port + " @ " + std::to_string(conn.serial.baud);
+}
+
+int RunQc(MainBoard& board, const TestConfig& config, const QcRunner::Prompt& prompt, const Connection& conn,
+          bool useMock, const std::filesystem::path& exeDir) {
     std::printf("profile %s (schema %s), %s, slave address %s\n\n", config.profileName.c_str(),
-                config.schemaVersion.c_str(), link.c_str(), HexByte(board.SlaveAddr()).c_str());
+                config.schemaVersion.c_str(), LinkText(conn, useMock).c_str(), HexByte(board.SlaveAddr()).c_str());
 
     QcRunner runner(board, config, prompt);
     const ColumnWidths widths = MeasureColumns(runner.Items());
@@ -336,16 +313,11 @@ int RunQc(MainBoard& board, const TestConfig& config, const QcRunner::Prompt& pr
     std::printf("\n%d passed, %d failed, %d skipped\n", pass, fail, skip);
     std::printf("RESULT: %s\n", fail == 0 ? "PASS" : "FAIL");
 
-    const std::string reportBase = BesideExecutable(exeDir, std::string(kReportDir) + "/" + ReportBaseName(startedAt));
+    const std::string reportBase =
+        BesideExecutable(exeDir, std::string(kReportDir) + "/" + ReportBaseName(startedAt, useMock));
     PrintReportSaved(reportBase + ".csv", WriteCsvReport(reportBase + ".csv", config, results));
-    PrintReportSaved(reportBase + ".xlsx", WriteXlsxReport(reportBase + ".xlsx", config, results));
+    PrintReportSaved(reportBase + ".xlsx", WriteXlsxReport(reportBase + ".xlsx", config, results, useMock));
     return fail == 0 ? 0 : 1;
-}
-
-// "COM22 @ 921600"
-std::string LinkText(const Connection& conn, bool useMock) {
-    if (useMock) return "simulated main board";
-    return conn.serial.port + " @ " + std::to_string(conn.serial.baud);
 }
 
 // ---------------------------------------------------------------------------
@@ -366,7 +338,7 @@ int CmdRun(const Args& a) {
     const bool useMock = a.Flag("--mock");
     std::unique_ptr<MainBoard> board = OpenBoard(conn, useMock, config, false, a.Flag("--verbose"));
     if (board == nullptr) return 2;
-    return RunQc(*board, config, AskOperator, LinkText(conn, useMock), a.exeDir);
+    return RunQc(*board, config, AskOperator, conn, useMock, a.exeDir);
 }
 
 int CmdSelftest(const Args& a) {
@@ -376,7 +348,7 @@ int CmdSelftest(const Args& a) {
     if (!ResolveConnection(a, config, conn)) return 2;
     const bool injectFault = a.Flag("--inject-fault");
     std::unique_ptr<MainBoard> board = OpenBoard(conn, true, config, injectFault, a.Flag("--verbose"));
-    const int rc = RunQc(*board, config, MakeAutoOperator(injectFault), LinkText(conn, true), a.exeDir);
+    const int rc = RunQc(*board, config, MakeAutoOperator(injectFault), conn, true, a.exeDir);
     if (!injectFault) return rc;
 
     // With faults injected, the run is only correct if the runner reported failures.

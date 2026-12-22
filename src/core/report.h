@@ -16,18 +16,56 @@
 namespace bt {
 
 // "report_20261221_143005", from the local time the run started; add ".csv" / ".xlsx".
-std::string ReportBaseName(std::time_t startedAt);
+// `simulated` gives "mock_report_...", in ASCII because the system code page may lack the Chinese characters.
+std::string ReportBaseName(std::time_t startedAt, bool simulated = false);
 
-// `results` are those of QcRunner::Run() on `config`, one per QcRunner::Items() entry.
+// Table columns: name, bus, IC / kind, address, MUX, result, description.
+constexpr size_t kReportResultColumn = 5;
+constexpr size_t kReportDescriptionColumn = 6;
+const std::vector<std::string>& ReportColumns();  // the headings
+
+enum class RowLevel { Board, Device, Component };
+
+struct ReportRow {
+    RowLevel level = RowLevel::Component;
+    Outcome outcome = Outcome::Skip;
+    std::vector<std::string> cells;  // one per ReportColumns()
+    int itemIndex = -1;    // QcRunner::Items() entry shown by this row: a component, or the ACK check of a device
+    bool pending = false;  // some results of this row or of the rows below it are not there yet
+    bool enabled = true;   // false when the config disables the board or the device
+};
+
+enum class Verdict {
+    Pass,
+    Fail,
+    Incomplete  // nothing failed, but items were left out (ItemResult::leftOut) or are pending
+};
+
+struct ReportTable {
+    std::vector<ReportRow> rows;
+    int pass = 0;  // counts of the test items: components and ACK checks
+    int fail = 0;
+    int skip = 0;
+    Verdict verdict = Verdict::Pass;
+};
+
+// `results` are those of QcRunner::Run() on `config`, one per QcRunner::Items() entry. While a run is still going it
+// may hold only the first ones.
+ReportTable BuildReportTable(const TestConfig& config, const std::vector<ItemResult>& results);
+
+// "FAIL (通過 27 / 失敗 8)", with the SKIP count only when there is one. `simulated` puts "模擬" in front, for results
+// that did not come from a real main board.
+std::string VerdictText(const ReportTable& table, bool simulated = false);
 
 // The whole CSV report: UTF-8 with BOM (so Excel shows the Chinese text), CRLF line ends.
 std::string FormatCsvReport(const TestConfig& config, const std::vector<ItemResult>& results);
 
-// The whole .xlsx report.
-std::string FormatXlsxReport(const TestConfig& config, const std::vector<ItemResult>& results);
+// The whole .xlsx report. `simulated` as in VerdictText(), for the banner.
+std::string FormatXlsxReport(const TestConfig& config, const std::vector<ItemResult>& results, bool simulated = false);
 
 // Write the report to `path`, creating the parent directories when needed.
 Status WriteCsvReport(const std::string& path, const TestConfig& config, const std::vector<ItemResult>& results);
-Status WriteXlsxReport(const std::string& path, const TestConfig& config, const std::vector<ItemResult>& results);
+Status WriteXlsxReport(const std::string& path, const TestConfig& config, const std::vector<ItemResult>& results,
+                       bool simulated = false);
 
 }  // namespace bt
