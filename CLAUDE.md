@@ -55,7 +55,7 @@
    - g++ 11.2：`C:\Qt\Tools\mingw1120_64\bin`
    - Ninja：`C:\Qt\Tools\Ninja`（CMake 在 `C:\Qt\Tools\CMake_64\bin`，已在 PATH）
    - MSVC：`C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat`，要加 `-vcvars_ver=14.29` 才會選到 14.29.30133（預設是較新的版本）
-   - MSVC 的 `D9025`（`/W3` 被 `/W4` 覆寫）是 CMake 預設旗標造成的命令列警告，不是程式碼問題，可忽略；`C4xxx` 編譯警告必須為零。
+   - MSVC 編譯警告必須為零。`CMakeLists.txt` 以 policy `CMP0092` 取消 CMake 預設的 `/W3`，避免與 `/W4` 衝突而出現 `D9025`；若仍出現，代表 build 目錄的 `CMakeCache.txt` 是舊的，刪除快取後重新 configure 即可。
 2. **Build 目錄位置**：務必建在 scratchpad，**不要放進專案目錄**；兩個編譯器各用獨立目錄（`<scratchpad>/build`、`<scratchpad>/build-msvc`）。
 3. **執行雙重測試**（每次修改後皆須執行，在專案根目錄下，Git Bash）：
    ```bash

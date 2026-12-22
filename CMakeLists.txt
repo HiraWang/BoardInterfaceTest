@@ -1,5 +1,10 @@
 cmake_minimum_required (VERSION 3.8)
 
+# Without this CMake adds /W3 by default, and cl warns (D9025) when /W4 overrides it. Must be set before project().
+if (POLICY CMP0092)
+	cmake_policy(SET CMP0092 NEW)
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
