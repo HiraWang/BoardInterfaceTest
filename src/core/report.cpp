@@ -32,9 +32,23 @@ struct ReportRow {
 
 struct ReportTable {
     std::vector<ReportRow> rows;
-    int pass = 0;  // counts of components only
+    int pass = 0;  // counts of the test items: components and ACK checks
     int fail = 0;
     int skip = 0;
+
+    void Count(Outcome o) {
+        switch (o) {
+            case Outcome::Pass:
+                ++pass;
+                break;
+            case Outcome::Fail:
+                ++fail;
+                break;
+            case Outcome::Skip:
+                ++skip;
+                break;
+        }
+    }
 };
 
 // Outcome of a board or a device from those of its components.
@@ -104,12 +118,12 @@ std::string Description(const ItemResult& r) {
     return r.measured + "; " + r.detail;
 }
 
-// The result of component `index`, or nullptr when the results do not line up with the config.
+// The result of item `index`, or nullptr when the results do not line up with the config.
 const ItemResult* ResultAt(const std::vector<ItemResult>& results, size_t index, const Board& b, const Device& d,
-                           const Component& c) {
+                           const std::string& component) {
     if (index >= results.size()) return nullptr;
     const ItemResult& r = results[index];
-    if (r.id.board != b.name || r.id.device != d.role || r.id.component != c.name) return nullptr;
+    if (r.id.board != b.name || r.id.device != d.role || r.id.component != component) return nullptr;
     return &r;
 }
 
@@ -134,9 +148,21 @@ ReportTable BuildTable(const TestConfig& config, const std::vector<ItemResult>& 
                                   Outcome::Skip,
                                   {d.role, OrNone(b.bus), OrNone(d.ic), AddrText(d), MuxText(d), "", ""}});
             Tally deviceTally;
+            std::string ackText;  // stays empty when the device has no ACK check
+
+            if (b.IsI2c()) {
+                const ItemResult* ack = ResultAt(results, next, b, d, kAckCheckName);
+                ++next;
+                Outcome ackOutcome = Outcome::Skip;
+                if (ack != nullptr) ackOutcome = ack->outcome;
+                if (ackOutcome == Outcome::Pass) ackText = "I2C ACK OK";
+                if (ackOutcome == Outcome::Fail) ackText = "NACK / 無回應 (" + Description(*ack) + ")";
+                deviceTally.Add(ackOutcome);
+                table.Count(ackOutcome);
+            }
 
             for (const Component& c : d.components) {
-                const ItemResult* r = ResultAt(results, next, b, d, c);
+                const ItemResult* r = ResultAt(results, next, b, d, c.name);
                 ++next;
                 ReportRow row;
                 row.level = RowLevel::Component;
@@ -148,20 +174,13 @@ ReportTable BuildTable(const TestConfig& config, const std::vector<ItemResult>& 
                 row.cells = {c.name, kNone, ToString(c.kind), kNone, kNone, ToString(row.outcome), description};
                 table.rows.push_back(row);
                 deviceTally.Add(row.outcome);
-
-                switch (row.outcome) {
-                    case Outcome::Pass:
-                        ++table.pass;
-                        break;
-                    case Outcome::Fail:
-                        ++table.fail;
-                        break;
-                    case Outcome::Skip:
-                        ++table.skip;
-                        break;
-                }
+                table.Count(row.outcome);
             }
             SetSummary(table.rows[deviceRow], deviceTally.Summary());
+            if (!ackText.empty()) {
+                std::string& description = table.rows[deviceRow].cells[kDescriptionColumn];
+                description = ackText + "; " + description;
+            }
             boardTally.Add(deviceTally);
         }
         SetSummary(table.rows[boardRow], boardTally.Summary());

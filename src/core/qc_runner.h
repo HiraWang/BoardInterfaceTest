@@ -13,6 +13,9 @@ enum class Outcome { Pass, Fail, Skip };
 
 const char* ToString(Outcome o);
 
+// ItemId::component of the ACK check of a device.
+constexpr const char* kAckCheckName = "I2C_PING";
+
 // Report columns of one test item.
 struct ItemId {
     std::string board;      // "MB_MCU_V2.2"
@@ -20,23 +23,24 @@ struct ItemId {
     std::string component;  // "24V_DET (PB1)"
 };
 
-// One component of the config = one test item.
+// One component of the config = one test item. Every device of an I2C board also gets an ACK check (I2C_PING) in front
+// of its components.
 struct TestItem {
     ItemId id;
     const Device* device = nullptr;
-    const Component* component = nullptr;
-    bool enabled = true;  // false when the board or the device is disabled -> reported as SKIP
+    const Component* component = nullptr;  // nullptr: the ACK check of the device
+    bool enabled = true;                   // false when the board or the device is disabled -> reported as SKIP
 };
 
 struct ItemResult {
     ItemId id;
-    ComponentKind kind = ComponentKind::AdcPower;
     Outcome outcome = Outcome::Pass;
     std::string measured;  // what the board reported, decoded, with the limits
     std::string detail;    // why it failed / was skipped
 };
 
-// Runs every component of the config, in file order, against the main board.
+// Runs every item, in config file order, against the main board. When a device does not ACK, its components are
+// reported as SKIP without being tested.
 class QcRunner {
 public:
     // Asks the operator the component's question; true = the operator saw / heard the expected action.
@@ -53,6 +57,7 @@ public:
 private:
     ItemResult RunItem(const TestItem& item);
 
+    void RunAckCheck(const Device& d, ItemResult& r);
     void RunAdcPower(const Component& c, ItemResult& r);
     void RunManual(const TestItem& item, ItemResult& r);
     void RunMcpReadGpb(const Device& d, ItemResult& r);

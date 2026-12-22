@@ -21,49 +21,70 @@ int32_t ReadI32(const Bytes& data, size_t pos) {
 
 Bytes TargetPayload(const I2cTarget& target) { return Bytes{target.bus, target.muxAddr, target.muxCh, target.addr}; }
 
+// Decodes `frame` and checks that it answers `request`. Returns "" when it does, otherwise the reason.
+std::string CheckReply(const Frame& frame, const Request& request, Response& response) {
+    if (!DecodeResponseBody(frame.body, response)) {
+        return "reply LEN " + std::to_string(frame.body.size()) + " is too short";
+    }
+    if (response.scmd != request.scmd) return "reply SCMD is " + HexByte(response.scmd);
+    if (response.seq != request.seq) {
+        return "reply SEQ is " + std::to_string(response.seq) + ", sent " + std::to_string(request.seq);
+    }
+    return "";
+}
+
 }  // namespace
 
 MainBoard::MainBoard(std::unique_ptr<ITransport> transport, uint8_t slaveAddr)
     : transport_(std::move(transport)), slaveAddr_(slaveAddr) {}
 
-Result<Frame> MainBoard::ReceiveFrame() {
+Result<Response> MainBoard::ReceiveResponse(const Request& request) {
     const std::chrono::steady_clock::time_point deadline =
         std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs_);
-    Bytes buffer;
-    Bytes skipped;  // bytes before the first one that equals our slave address
+    Bytes received;
     uint8_t chunk[256];
 
     while (true) {
-        // Drop leading bytes that cannot start a reply to us (line noise, stale data).
-        while (!buffer.empty() && buffer[0] != slaveAddr_) {
-            skipped.push_back(buffer[0]);
-            buffer.erase(buffer.begin());
-        }
+        // The reply may follow noise, a broken frame or a late reply, so try every position that looks like a header.
+        std::string problem;  // why the last complete frame was not accepted
+        for (size_t start = 0; start + 1 < received.size(); ++start) {
+            if (received[start] != slaveAddr_ || received[start + 1] != proto::kFuncFlowApp) continue;
 
-        ScanResult scan = ScanFrame(buffer);
-        if (scan.state == ScanState::Complete) {
-            if (trace_) trace_("RX", Bytes(buffer.begin(), buffer.begin() + static_cast<std::ptrdiff_t>(scan.size)));
-            return Result<Frame>::Success(scan.frame);
-        }
-        if (scan.state == ScanState::Bad) {
-            if (trace_) trace_("RX", buffer);
-            return Result<Frame>::Fail(Err::Protocol, scan.error + ", received " + ToHex(buffer));
+            const Bytes candidate(received.begin() + static_cast<std::ptrdiff_t>(start), received.end());
+            ScanResult scan = ScanFrame(candidate);
+            if (scan.state == ScanState::NeedMore) continue;
+            if (scan.state == ScanState::Bad) {
+                problem = scan.error;
+                continue;
+            }
+            Response response;
+            const std::string mismatch = CheckReply(scan.frame, request, response);
+            if (!mismatch.empty()) {
+                problem = mismatch;
+                continue;
+            }
+            if (trace_) {
+                if (start > 0)
+                    trace_("RX (dropped)",
+                           Bytes(received.begin(), received.begin() + static_cast<std::ptrdiff_t>(start)));
+                trace_("RX", Bytes(candidate.begin(), candidate.begin() + static_cast<std::ptrdiff_t>(scan.size)));
+            }
+            return Result<Response>::Success(response);
         }
 
         const long long remaining =
             std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
         if (remaining <= 0) {
-            Bytes received = skipped;
-            received.insert(received.end(), buffer.begin(), buffer.end());
             if (trace_ && !received.empty()) trace_("RX", received);
-            std::string message = "no complete reply within " + std::to_string(timeoutMs_) + " ms";
+            std::string message = "no valid reply within " + std::to_string(timeoutMs_) + " ms";
+            if (!problem.empty()) message += ", " + problem;
             if (!received.empty()) message += ", received " + ToHex(received);
-            return Result<Frame>::Fail(Err::Timeout, message);
+            return Result<Response>::Fail(Err::Timeout, message);
         }
 
         Result<size_t> got = transport_->Read(chunk, sizeof(chunk), static_cast<int>(remaining));
-        if (!got.Ok()) return Result<Frame>::Fail(got.status);
-        buffer.insert(buffer.end(), chunk, chunk + got.value);
+        if (!got.Ok()) return Result<Response>::Fail(got.status);
+        received.insert(received.end(), chunk, chunk + got.value);
     }
 }
 
@@ -88,28 +109,10 @@ Result<Response> MainBoard::Transact(uint8_t scmd, const Bytes& payload) {
     Status written = transport_->Write(bytes.data(), bytes.size());
     if (!written.Ok()) return Result<Response>::Fail(written);
 
-    Result<Frame> reply = ReceiveFrame();
-    if (!reply.Ok()) return Result<Response>::Fail(reply.status);
-
-    const Frame& in = reply.value;
-    if (in.func != proto::kFuncFlowApp) {
-        return Result<Response>::Fail(Err::Protocol, "reply FUNC is " + HexByte(in.func));
-    }
-    Response response;
-    if (!DecodeResponseBody(in.body, response)) {
-        return Result<Response>::Fail(Err::Protocol, "reply LEN " + std::to_string(in.body.size()) + " is too short");
-    }
-    if (response.scmd != scmd) {
-        return Result<Response>::Fail(Err::Protocol, "reply SCMD is " + HexByte(response.scmd));
-    }
-    if (response.seq != request.seq) {
-        return Result<Response>::Fail(
-            Err::Protocol, "reply SEQ is " + std::to_string(response.seq) + ", sent " + std::to_string(request.seq));
-    }
-    return Result<Response>::Success(response);
+    return ReceiveResponse(request);
 }
 
-Status MainBoard::Call(uint8_t scmd, const Bytes& request, size_t responseSize, Bytes& payload) {
+Status MainBoard::Call(uint8_t scmd, const Bytes& request, size_t minResponseSize, Bytes& payload) {
     Result<Response> reply = Transact(scmd, request);
     if (!reply.Ok()) return reply.status;
 
@@ -119,9 +122,9 @@ Status MainBoard::Call(uint8_t scmd, const Bytes& request, size_t responseSize, 
         if (!response.payload.empty()) message += ", payload " + ToHex(response.payload);
         return Status::Fail(Err::Device, message);
     }
-    if (response.payload.size() != responseSize) {
-        return Status::Fail(Err::Protocol, "expected " + std::to_string(responseSize) + " payload bytes, got " +
-                                               std::to_string(response.payload.size()) + " (" +
+    if (response.payload.size() < minResponseSize) {
+        return Status::Fail(Err::Protocol, "expected at least " + std::to_string(minResponseSize) +
+                                               " payload bytes, got " + std::to_string(response.payload.size()) + " (" +
                                                ToHex(response.payload) + ")");
     }
     payload = response.payload;
@@ -140,6 +143,13 @@ Result<PowerReading> MainBoard::ReadPowerStatus() {
     r.orinMv = ReadU16(payload, 8);
     r.orinOk = payload[10];
     return Result<PowerReading>::Success(r);
+}
+
+Result<uint8_t> MainBoard::I2cPing(const I2cTarget& target) {
+    Bytes payload;
+    Status s = Call(proto::scmd::kI2cPing, TargetPayload(target), proto::resp_size::kI2cPing, payload);
+    if (!s.Ok()) return Result<uint8_t>::Fail(s);
+    return Result<uint8_t>::Success(payload[0]);
 }
 
 Status MainBoard::GpioWrite(uint16_t mask, uint16_t value) {

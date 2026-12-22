@@ -3,6 +3,7 @@
 #include <cstdio>
 
 #include "core/hex.h"
+#include "core/protocol.h"
 
 namespace bt {
 
@@ -67,6 +68,15 @@ QcRunner::QcRunner(MainBoard& board, const TestConfig& config, Prompt prompt)
     : board_(board), prompt_(std::move(prompt)) {
     for (const Board& b : config.boards) {
         for (const Device& d : b.devices) {
+            if (b.IsI2c()) {
+                TestItem ackCheck;
+                ackCheck.id.board = b.name;
+                ackCheck.id.device = d.role;
+                ackCheck.id.component = kAckCheckName;
+                ackCheck.device = &d;
+                ackCheck.enabled = b.enabled && d.enabled;
+                items_.push_back(ackCheck);
+            }
             for (const Component& c : d.components) {
                 TestItem item;
                 item.id.board = b.name;
@@ -83,8 +93,17 @@ QcRunner::QcRunner(MainBoard& board, const TestConfig& config, Prompt prompt)
 
 std::vector<ItemResult> QcRunner::Run(const Logger& onResult) {
     std::vector<ItemResult> results;
+    const Device* deadDevice = nullptr;  // the last device whose ACK check failed
     for (const TestItem& item : items_) {
-        ItemResult r = RunItem(item);
+        ItemResult r;
+        if (item.component != nullptr && item.device == deadDevice) {
+            r.id = item.id;
+            r.outcome = Outcome::Skip;
+            r.detail = "not tested, the IC did not pass I2C_PING";
+        } else {
+            r = RunItem(item);
+        }
+        if (item.component == nullptr && r.outcome == Outcome::Fail) deadDevice = item.device;
         if (onResult) onResult(r);
         results.push_back(r);
     }
@@ -94,7 +113,6 @@ std::vector<ItemResult> QcRunner::Run(const Logger& onResult) {
 ItemResult QcRunner::RunItem(const TestItem& item) {
     ItemResult r;
     r.id = item.id;
-    r.kind = item.component->kind;
     if (!item.enabled) {
         r.outcome = Outcome::Skip;
         r.detail = "disabled in the config";
@@ -102,6 +120,10 @@ ItemResult QcRunner::RunItem(const TestItem& item) {
     }
 
     const Device& d = *item.device;
+    if (item.component == nullptr) {
+        RunAckCheck(d, r);
+        return r;
+    }
     const Component& c = *item.component;
     if (IsManual(c.kind)) {
         RunManual(item, r);
@@ -135,6 +157,16 @@ ItemResult QcRunner::RunItem(const TestItem& item) {
             break;  // handled above
     }
     return r;
+}
+
+void QcRunner::RunAckCheck(const Device& d, ItemResult& r) {
+    Result<uint8_t> ack = board_.I2cPing(TargetOf(d));
+    if (!ack.Ok()) {
+        Fail(r, ack.status.Describe());
+        return;
+    }
+    r.measured = "ACK_OK=" + std::to_string(ack.value);
+    if (ack.value != 1) Fail(r, "no I2C ACK from the IC");
 }
 
 void QcRunner::RunAdcPower(const Component& c, ItemResult& r) {
@@ -226,6 +258,7 @@ void QcRunner::RunMprls(const Device& d, const Component& c, ItemResult& r) {
     r.measured =
         FormatFixed(psi, 2) + " psi " + FormatLimits(c.min, c.max) + ", status " + HexByte(reading.value.status);
     if (!InRange(psi, c.min, c.max)) Fail(r, "pressure out of range");
+    if (reading.value.status != proto::status::kOk) Fail(r, "status is not 0x00");
 }
 
 void QcRunner::RunSht41(const Device& d, const Component& c, ItemResult& r) {
@@ -251,6 +284,7 @@ void QcRunner::RunNpi(const Device& d, const Component& c, ItemResult& r) {
     r.measured = "raw " + std::to_string(reading.value.raw14) + " " + FormatLimits(c.min, c.max) + ", bridge " +
                  HexByte(reading.value.bridgeStatus);
     if (!InRange(reading.value.raw14, c.min, c.max)) Fail(r, "raw value out of range");
+    if (reading.value.bridgeStatus != proto::status::kOk) Fail(r, "bridge status is not 0x00");
 }
 
 void QcRunner::RunTca9548Init(const Device& d, ItemResult& r) {
@@ -261,7 +295,6 @@ void QcRunner::RunTca9548Init(const Device& d, ItemResult& r) {
     }
     r.measured = "OK=" + std::to_string(reading.value.ok) + ", mask read-back " + HexByte(reading.value.maskReadback);
     if (reading.value.ok != 1) Fail(r, "board answered OK=" + std::to_string(reading.value.ok));
-    if (reading.value.maskReadback != 0x00) Fail(r, "mask read-back is not 0x00");
 }
 
 void QcRunner::RunAds1015Channel(const Device& d, const Component& c, ItemResult& r) {

@@ -1,6 +1,6 @@
 # IQC PCB 零件測試通訊協定（V1.0）
 
-整理自合作工程師提供的《IQC_PCB零件測試通訊協定_V1.0_1218》，適用 MB_MCU_V2.2、DB_LED_DRIVER_V3.0、DB_MCU_P_M_S_V3.0 的產線品質測試。原文件沒寫清楚、由 PC 端暫定的地方以 **（暫定）** 標示，待確認內容見 `OPEN_ITEMS.md` 第二節。
+整理自合作工程師提供的《IQC_PCB零件測試通訊協定_V1.0_1218》，適用 MB_MCU_V2.2、DB_LED_DRIVER_V3.0、DB_MCU_P_M_S_V3.0 的產線品質測試。原文件沒寫清楚的地方已由合作工程師回覆，問題與回覆見 `OPEN_ITEMS.md` 第二、四節。
 
 PC 端的指令代碼、狀態碼與回覆長度統一定義在 `src/core/protocol.h`，封包編解碼在 `src/core/frame.cpp`。
 
@@ -27,12 +27,12 @@ PC 端的指令代碼、狀態碼與回覆長度統一定義在 `src/core/protoc
 [ADDR][0x44][LEN][SCMD][SEQ_H][SEQ_L][STATUS][RESP_PAYLOAD...][CRC16_L][CRC16_H]
 ```
 
-- **LEN（暫定）**：LEN 與 CRC 之間的 byte 數，也就是 `SCMD` 起算到最後一個 payload byte。請求為 `3 + PAYLOAD 長度`，回應為 `4 + RESP_PAYLOAD 長度`。
-- **CRC16**：標準 Modbus RTU CRC16（多項式 0xA001、初值 0xFFFF）。**（暫定）** 計算範圍為 `ADDR` 起到 CRC 前一個 byte。
-- **SEQ（暫定）**：PC 每送一筆請求就加 1（16-bit，從 0 開始，溢位後回到 0）；回應必須帶回同一個 SEQ 與 SCMD，否則 PC 端視為協定錯誤。
-- **STATUS**：`0x00` = STATUS_OK、`0x02` = STATUS_ERR_HW。其他值 PC 端一律視為錯誤並印出數值。**（暫定）** STATUS 不是 OK 時，PC 端不解析 RESP_PAYLOAD，有內容的話原樣印出。
+- **LEN**（已確認，`OPEN_ITEMS.md` #35）：LEN 與 CRC 之間的 byte 數，也就是 `SCMD` 起算到最後一個 payload byte。請求為 `3 + PAYLOAD 長度`，回應為 `4 + RESP_PAYLOAD 長度`。
+- **CRC16**：標準 Modbus RTU CRC16（多項式 0xA001、初值 0xFFFF）。計算範圍為 `ADDR` 起到 CRC 前一個 byte。
+- **SEQ**（計算方式由 PC 端自訂）：PC 每送一筆請求就加 1（16-bit，從 0 開始，溢位後回到 0）；回應必須帶回同一個 SEQ 與 SCMD，否則 PC 端略過該封包，繼續等待到逾時。
+- **STATUS**：`0x00` = STATUS_OK、`0x02` = STATUS_ERR_HW。其他值 PC 端一律視為錯誤並印出數值。`MPRLS_READ` 的 STATUS 與 `NPI_READ` 的 BRIDGE_ST 使用相同的狀態碼（`OPEN_ITEMS.md` #37）。STATUS 不是 OK 時，PC 端不解析 RESP_PAYLOAD，有內容的話原樣印出。
 
-範例（`boardtest send --mock 0x10` 的實際輸出，LEN 依上述暫定解讀）：
+範例（`boardtest send --mock 0x10` 的實際輸出，LEN 依上述算法）：
 
 ```
 TX 6E 44 03 10 00 00 F9 1B
@@ -41,7 +41,7 @@ RX 6E 44 0F 10 00 00 00 5D CA 2E F4 13 92 0C E4 4A 38 01 04 0F
 
 ## 3. 欄位型別
 
-**（暫定）** 原文件只寫了 `Big-Endian (>)`，沒有定義 `(B)`、`(H)` 等記號。PC 端依 Python `struct` 的記法解讀（`>` 正是 `struct` 的 Big-Endian 記號），各指令標示的總長度都對得上，例如 GPIO_WRITE 的 `MASK(H) VAL(H)` 共 4B、POWER_STATUS 的 5 個 `(H)` 加 1 個 `(B)` 共 11B。待確認見 `OPEN_ITEMS.md` #2。
+`(B)`、`(H)` 等記號與 `Big-Endian (>)` 都是 Python `struct` 的記法（合作工程師已確認，`OPEN_ITEMS.md` #2）。例如 GPIO_WRITE 的 `MASK(H) VAL(H)` 共 4B、POWER_STATUS 的 5 個 `(H)` 加 1 個 `(B)` 共 11B。
 
 | 記號 | 型別 | 大小 |
 |---|---|---|
@@ -60,7 +60,7 @@ RX 6E 44 0F 10 00 00 00 5D CA 2E F4 13 92 0C E4 4A 38 01 04 0F
 | `0x14` | GPIO_WRITE | `MASK(H) VAL(H)`（4B） | 無（0B） | 主板 LED、Buzzer、E-Lock、Fan、PWR_EN | `MANUAL_GPIO` |
 | `0x15` | GPIO_READ | 無（0B） | `INPUT_BITS(H)`（2B） | 主板 ID、Lock_Stat、Orin_Stat、Cam_PWR | 未使用 |
 | `0x17` | I2C_SCAN | `BUS(1,2,5)`（1B） | `CNT(B) ADDR0...` | 掃描整條 bus | 未使用 |
-| `0x18` | I2C_PING | `BUS MUX_ADDR MUX_CH ADDR7`（4B） | `ACK_OK(1/0)`（1B） | 單一晶片 ACK 良品檢測 | 未使用 |
+| `0x18` | I2C_PING | `BUS MUX_ADDR MUX_CH ADDR7`（4B） | `ACK_OK(1/0)`（1B） | 單一晶片 ACK 良品檢測 | I2C 板卡的每個 device（不需 `kind`） |
 | `0x20` | PCA9685_SET | `BUS ADDR7 CH(0..15) DUTY(0..100)`（4B） | `OK(1/0)`（1B） | 自動初始化 PCA9685 並設 PWM duty | `MANUAL_PCA` |
 | `0x21` | MCP23017_SET | `BUS ADDR7 MASK_A VAL_A`（4B） | `OK(1/0)`（1B） | 自動初始化 GPA = 輸出、GPB = 輸入，寫 OLATA | `MANUAL_MCP_OUT` |
 | `0x22` | MCP23017_READ_IN | `BUS ADDR7`（2B） | `GPB_VAL(B)`（1B） | 讀 GPIOB（限位、液位狀態） | `MCP_READ_GPB` |
@@ -70,13 +70,15 @@ RX 6E 44 0F 10 00 00 00 5D CA 2E F4 13 92 0C E4 4A 38 01 04 0F
 | `0x26` | TCA9548_TEST | `BUS MUX_ADDR7`（2B） | `OK(1/0) MASK_RB(B)`（2B） | 寫入 0x00（全關）並讀回確認 | `TCA9548_INIT` |
 | `0x27` | ADS1015_READ_CH | `BUS MUX_ADDR MUX_CH ADDR7 CH(0..3)`（5B） | `MV(h) RAW12(h)`（4B） | 單次轉換（±4.096 V、1600 SPS），讀 mV | `ADS1015_CH` |
 
+`ADS1015_READ_CH` 的 RAW12 原文件記為 `(h)`，合作工程師確認是 12-bit unsigned（`OPEN_ITEMS.md` #42）；0～4095 以 int16 解析結果相同。
+
 共同欄位：
 
 - `BUS`：主板的 I2C bus 編號（1、2、5，對應 J16 I2C1、J18 I2C2、J19 I2C5）。
-- `ADDR7`、`MUX_ADDR`：7-bit I2C 位址。`MUX_ADDR = 0x00` 表示晶片不在 TCA9548 多工器後面（PC 端的解讀，見 `OPEN_ITEMS.md` #17）。
+- `ADDR7`、`MUX_ADDR`：7-bit I2C 位址。`MUX_ADDR = 0x00` 表示晶片不在 TCA9548 多工器後面（已確認，`OPEN_ITEMS.md` #17）。
 - `MUX_CH`：TCA9548 通道 0～7。
 - 「未使用」的指令可以用 `boardtest send <SCMD> [PAYLOAD]` 手動送出，PC 端不解析其內容。
 
 ## 5. PC 端的判定方式
 
-每一個 config 的 component 是一個測項；回覆有傳輸或格式問題（逾時、CRC、SEQ、LEN、payload 長度不符）或 STATUS 不是 OK 時，該測項 FAIL，並印出收到的原始資料。各 `kind` 的判定條件見 `README.md` 的「測項」一節。
+每一個 config 的 component 是一個測項；`bus_type` 為 `"I2C"` 的板卡，每個 device 另有一個 `I2C_PING` 測項，失敗時底下的零件不測（SKIP）。在逾時內沒有收到正確的回覆（CRC、SCMD、SEQ 都相符）、payload 比上表短（多出的 byte 忽略），或 STATUS 不是 OK 時，該測項 FAIL，並印出收到的原始資料。各 `kind` 的判定條件見 `README.md` 的「測項」一節。

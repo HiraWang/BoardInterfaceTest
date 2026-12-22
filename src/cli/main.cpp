@@ -39,7 +39,7 @@ namespace {
 // Defaults, keep in sync with the help text and README.md.
 // The default config and the reports are beside boardtest.exe, wherever the command is run from.
 const char* const kDefaultConfigPath = "config/test_config_3boards.json";  // relative to the executable
-constexpr int kDefaultTimeoutMs = 1000;                                    // wait for one reply frame
+constexpr int kDefaultTimeoutMs = 2000;                                    // wait for one reply frame
 const char* const kReportDir = "report";  // relative to the executable: report_<date>_<time>.csv / .xlsx
 
 // Folder holding the running executable; falls back to the folder of argv[0].
@@ -129,7 +129,7 @@ void Usage() {
         "  boardtest ports\n"
         "        list the COM ports\n"
         "  boardtest run [options]\n"
-        "        run every component of the config; manual items ask the operator (y/n)\n"
+        "        check that every IC answers, then run its components; manual items ask the operator (y/n)\n"
         "  boardtest selftest [--config FILE] [--inject-fault] [--verbose]\n"
         "        run the config against a simulated main board (no hardware), manual items answer YES\n"
         "  boardtest send [options] <SCMD> [PAYLOAD]\n"
@@ -141,7 +141,7 @@ void Usage() {
         "  --port COMx        override uart_master.port\n"
         "  --baud N           override uart_master.baudrate\n"
         "  --mod-id N  --mcu-id N   override uart_master.mod_id / mcu_id (slave address)\n"
-        "  --timeout MS       wait for each reply frame (default 1000)\n"
+        "  --timeout MS       wait for each reply frame (default 2000)\n"
         "  --dtr  --rts       assert DTR / RTS after opening the port (default: both deasserted)\n"
         "  --mock             use the simulated main board instead of a COM port\n"
         "  --verbose          print every TX / RX frame\n"

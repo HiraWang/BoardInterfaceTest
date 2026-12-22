@@ -80,7 +80,7 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 | `--port COMx` | `uart_master.port` | COM port |
 | `--baud N` | `uart_master.baudrate` | 921600 |
 | `--mod-id N`、`--mcu-id N` | `uart_master.mod_id`、`mcu_id` | 決定主板 slave 位址 |
-| `--timeout MS` | 1000 | 每筆請求等待回覆的時間 |
+| `--timeout MS` | 2000 | 每筆請求等待回覆的時間 |
 | `--dtr`、`--rts` | 不啟用 | 開 port 後啟用（assert）DTR / RTS；FT232RL 的 DTR# / RTS# 腳為低電位有效，啟用時腳位為低電位（主板 USB-UART 以這兩條線控制 bootloader，見 `docs/OPEN_ITEMS.md` #9、#10） |
 | `--mock` | 關 | 改用模擬主板 |
 | `--verbose` | 關 | 印出每一筆 TX / RX 封包（`send` 一律印出） |
@@ -101,8 +101,8 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 | 結果 | 彙總 | 彙總 | `PASS`、`FAIL`、`SKIP` |
 | STM32 回傳數值 / 判定說明 | 彙總說明 | 彙總說明 | 讀到的數值與判定範圍；失敗或 SKIP 時以 `; ` 接上原因 |
 
-- 板卡與 IC 列的結果由底下的零件彙總：有任何 FAIL 就是 FAIL（「有不良項目」），否則有 PASS 就是 PASS（「全部通過」），全部 SKIP 時為 SKIP（「未測試」）。目前沒有對 IC 單獨做連線測試（見 `docs/OPEN_ITEMS.md` #26）。
-- `.xlsx`：最上方是整體結果的橫幅（PASS 綠底、FAIL 紅底，括號內為零件的通過 / 失敗數，有 SKIP 時一併列出），接著是標題列與欄位名稱（捲動時固定）；每列依結果著色（PASS 綠、FAIL 紅、SKIP 灰），名稱依層級縮排，IC 與零件列可用 Excel 左側的 +/- 收合；各欄欄寬依該欄最長的資料調整（中文字算兩個字元寬）。
+- 板卡與 IC 列的結果由底下的零件彙總：有任何 FAIL 就是 FAIL（「有不良項目」），否則有 PASS 就是 PASS（「全部通過」），全部 SKIP 時為 SKIP（「未測試」）。I2C 板卡的 IC 列另包含 `I2C_PING` 的結果，說明欄前面會加上「I2C ACK OK」或「NACK / 無回應」。
+- `.xlsx`：最上方是整體結果的橫幅（PASS 綠底、FAIL 紅底，括號內為測項（含 `I2C_PING`）的通過 / 失敗數，有 SKIP 時一併列出），接著是標題列與欄位名稱（捲動時固定）；每列依結果著色（PASS 綠、FAIL 紅、SKIP 灰），名稱依層級縮排，IC 與零件列可用 Excel 左側的 +/- 收合；各欄欄寬依該欄最長的資料調整（中文字算兩個字元寬）。
 - CSV：與 `.xlsx` 表格相同的列與欄，最前面多一個「層級」欄（板卡、IC、零件），沒有橫幅、標題與顏色。UTF-8（含 BOM，Excel 直接開啟中文不會亂碼）、CRLF 換行，含逗號或引號的欄位依 RFC 4180 加上引號。
 - 數值與原因的文字與終端機相同（英文）。寫檔失敗只在 stderr 顯示 warning，不影響退出碼。板子序號、操作員尚未記錄（見 `docs/OPEN_ITEMS.md` #24）。
 
@@ -112,11 +112,13 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 
 ## 測試 config
 
-結構為 `boards[] → devices[] → components[]`，**每個 component 是一個測項**，依檔案順序執行。`board` 或 `device` 的 `enabled` 為 `false` 時，底下的測項顯示 SKIP。device 提供 `bus_id`、`addr`、`mux_addr`、`mux_ch`（`mux_addr = 0x00` 表示不經過多工器）；數字可寫成 JSON 數字或字串（`"0x40"`）。`bus_type`、`bus`（board）與 `ic`（device）只用於報告顯示，可省略。config 有錯（缺欄位、超出範圍、未知 `kind`）時程式直接停止並指出位置。
+結構為 `boards[] → devices[] → components[]`，**每個 component 是一個測項**（I2C 板卡的每個 device 另有一個 `I2C_PING` 測項），依檔案順序執行。`board` 或 `device` 的 `enabled` 為 `false` 時，底下的測項顯示 SKIP。device 提供 `bus_id`、`addr`、`mux_addr`、`mux_ch`（`mux_addr = 0x00` 表示不經過多工器）；數字可寫成 JSON 數字或字串（`"0x40"`）。`bus_type`（board）為 `"I2C"` 時，底下每個 device 會先測 `I2C_PING`，省略或其他值則不測。`bus`（board）與 `ic`（device）只用於報告顯示，可省略。config 有錯（缺欄位、超出範圍、未知 `kind`）時程式直接停止並指出位置。
 
 ## 測項
 
-依 component 的 `kind` 決定送出的指令與判定方式。任何測項只要通訊失敗（逾時、CRC、SEQ、長度不符）或 STATUS 不是 OK，就判 FAIL 並印出收到的內容。
+依 component 的 `kind` 決定送出的指令與判定方式。雜訊、CRC 錯誤或不是這筆請求的回覆（SCMD、SEQ 不符）會略過並繼續等待，逾時仍沒有正確回覆才算通訊失敗。任何測項只要通訊失敗、payload 太短或 STATUS 不是 OK，就判 FAIL 並印出收到的內容。
+
+`bus_type` 為 `"I2C"` 的板卡，每個 device 會先送 `I2C_PING` 確認 IC 有回應（測項名稱 `I2C_PING`，ACK_OK = 1 為 PASS）。失敗時該項 FAIL，底下的零件不測，標示為 SKIP。
 
 | `kind` | 指令 | 判定 | 必要欄位 |
 |---|---|---|---|
@@ -125,18 +127,18 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 | `MANUAL_PCA` | PCA9685_SET | 設定 duty、OK = 1 → 操作員回答 y → duty 0 | `ch`（0～15）、`duty`（0～100）、`prompt` |
 | `MANUAL_MCP_OUT` | MCP23017_SET | GPA 該 bit 寫 1、OK = 1 → 操作員回答 y → 寫 0 | `bit`（0～7）、`prompt` |
 | `MCP_READ_GPB` | MCP23017_READ_IN | 讀得到就 PASS，只顯示 GPB 值 | — |
-| `MPRLS` | MPRLS_READ | 壓力（psi）在 `min`～`max`；感測器 status 只顯示 | `min`、`max` |
+| `MPRLS` | MPRLS_READ | 壓力（psi）在 `min`～`max`，且 STATUS = 0x00 | `min`、`max` |
 | `SHT41` | SHT41_READ | 溫度在 `t_min`～`t_max`，且濕度在 `rh_min`～`rh_max` | 四個都要 |
-| `NPI` | NPI_READ | 14-bit 原始值在 `raw_min`～`raw_max`；bridge status 只顯示 | `raw_min`、`raw_max` |
-| `TCA9548_INIT` | TCA9548_TEST | OK = 1 且讀回 0x00 | —（多工器位址取 device 的 `addr`） |
+| `NPI` | NPI_READ | 14-bit 原始值在 `raw_min`～`raw_max`，且 BRIDGE_ST = 0x00 | `raw_min`、`raw_max` |
+| `TCA9548_INIT` | TCA9548_TEST | OK = 1；讀回的 mask 只顯示 | —（多工器位址取 device 的 `addr`） |
 | `ADS1015_CH` | ADS1015_READ_CH | 電壓（mV）在 `min_mv`～`max_mv` | `ch`（0～3）、`min_mv`、`max_mv` |
 
 `MANUAL_PCA`、`MANUAL_MCP_OUT`、`MCP_READ_GPB`、`TCA9548_INIT` 的指令沒有多工器欄位，device 的 `mux_addr` 必須是 0x00。
 
-目前的 `config/test_config_3boards.json` 共 35 項（主板 8、DB_LED 18、DB_P_M_S 9），其中 20 項需要人工確認。
+目前的 `config/test_config_3boards.json` 共 45 項：35 個零件（主板 8、DB_LED 18、DB_P_M_S 9）加 10 個 IC 的 `I2C_PING`（DB_LED 7、DB_P_M_S 3），其中 20 項需要人工確認。
 
 ## 現況
 
-- **尚未驗證**：全部測項只在模擬主板上驗證過，尚未接真實主板與時序。協定中多處由 PC 端暫定（特別是 LEN 的定義），見 `docs/OPEN_ITEMS.md` 第二節。
+- **尚未驗證**：全部測項只在模擬主板上驗證過，尚未接真實主板與時序。協定問題已由合作工程師全部回覆，見 `docs/OPEN_ITEMS.md`。
 - **已驗證**：g++（Qt MinGW 11.2）與 MSVC 14.29.30133 編譯零警告，`selftest` 與 `--inject-fault` 結果正確。VS Code（`CMakePresets.json` + `.vscode/settings.json`）與命令列（vcvars 加 Ninja）兩種建置方式都能正常建置與執行。
 - **之後**：用 Qt 建 GUI，重用 `bt_core`；需求與開始的前提見 `docs/GUI.md`。

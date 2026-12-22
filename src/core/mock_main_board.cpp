@@ -17,14 +17,13 @@ constexpr uint16_t kRail5Mv = 5010;
 constexpr uint16_t kRail3v3Mv = 3300;
 constexpr uint16_t kRailOrinMv = 19000;
 constexpr int32_t kMprlsPsiX100 = 1470;  // about one atmosphere
-constexpr uint8_t kMprlsStatusOk = 0x40;
 constexpr int16_t kSht41TempX100 = 2510;
 constexpr uint16_t kSht41RhX100 = 4820;
 constexpr uint16_t kNpiRaw = 8192;
 constexpr int16_t kAdsMv = 2500;
 constexpr int16_t kAdsRaw = 1250;  // 2 mV per LSB at +-4.096 V
 constexpr uint8_t kGpbValue = 0x00;
-constexpr uint8_t kTcaFaultReadback = 0x08;
+constexpr uint8_t kNackFaultAddr = 0x48;  // the ADS1015 of the sample config
 constexpr uint8_t kPcaFaultChannel = 15;
 
 void PushU16(Bytes& out, uint16_t value) {
@@ -110,6 +109,17 @@ Response MockMainBoard::Execute(const Request& request) {
             if (in.size() != 4) response.status = proto::status::kErrHw;
             break;
 
+        case proto::scmd::kI2cPing: {
+            if (in.size() != 4) {
+                response.status = proto::status::kErrHw;
+                break;
+            }
+            const bool faulty = injectFault_ && in[3] == kNackFaultAddr;
+            const bool ack = HasChip(TargetFrom(in)) && !faulty;
+            out.push_back(ack ? 1 : 0);
+            break;
+        }
+
         case proto::scmd::kPca9685Set: {
             if (in.size() != 4) {
                 response.status = proto::status::kErrHw;
@@ -143,7 +153,7 @@ Response MockMainBoard::Execute(const Request& request) {
                 break;
             }
             PushI32(out, kMprlsPsiX100);
-            out.push_back(kMprlsStatusOk);
+            out.push_back(proto::status::kOk);
             break;
 
         case proto::scmd::kSht41Read:
@@ -161,7 +171,7 @@ Response MockMainBoard::Execute(const Request& request) {
                 break;
             }
             PushU16(out, kNpiRaw);
-            out.push_back(0);
+            out.push_back(injectFault_ ? proto::status::kErrHw : proto::status::kOk);
             break;
 
         case proto::scmd::kTca9548Test: {
@@ -169,9 +179,9 @@ Response MockMainBoard::Execute(const Request& request) {
                 response.status = proto::status::kErrHw;
                 break;
             }
-            const bool present = HasDirectChip(in[0], in[1]);
-            out.push_back(present ? 1 : 0);
-            out.push_back(injectFault_ ? kTcaFaultReadback : 0x00);
+            const bool ok = HasDirectChip(in[0], in[1]) && !injectFault_;
+            out.push_back(ok ? 1 : 0);
+            out.push_back(0x00);
             break;
         }
 

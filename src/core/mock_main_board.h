@@ -21,7 +21,7 @@ public:
     // An I2C chip that answers. Commands to any other target fail like a missing chip.
     void AddChip(const I2cTarget& target);
 
-    // Makes several commands answer wrongly (out-of-range value, bad CRC, ERR_HW, readback mismatch, OK flag 0).
+    // Makes several commands answer wrongly (out-of-range value, bad CRC, ERR_HW, bad status byte, OK flag 0, no ACK).
     void SetInjectFault(bool on) { injectFault_ = on; }
 
     // One request frame in, the reply frame out (empty when the board would stay silent).

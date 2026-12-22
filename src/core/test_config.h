@@ -1,7 +1,7 @@
 #pragma once
 
 // Test configuration file (e.g. config/test_config_3boards.json): boards -> devices -> components.
-// Every component is one QC test item.
+// Every component is one QC test item, and so is the ACK check of every device on an I2C board.
 
 #include <cstdint>
 #include <string>
@@ -20,7 +20,7 @@ enum class ComponentKind {
     Mprls,          // MPRLS: MPRLS_READ, limits in psi
     Sht41,          // SHT41: SHT41_READ, temperature and humidity limits
     Npi,            // NPI: NPI_READ, limits on the 14-bit raw value
-    Tca9548Init,    // TCA9548_INIT: TCA9548_TEST, OK flag 1 and read-back mask 0x00
+    Tca9548Init,    // TCA9548_INIT: TCA9548_TEST, OK flag 1; the read-back mask is only reported
     Ads1015Channel  // ADS1015_CH: ADS1015_READ_CH, limits in mV
 };
 
@@ -55,10 +55,12 @@ struct Device {
 
 struct Board {
     std::string name;
-    std::string busType;  // report only ("I2C", "INTERNAL")
+    std::string busType;  // "I2C": every device gets an ACK check; anything else ("INTERNAL"): none
     std::string bus;      // report only ("I2C5", "MCU")
     bool enabled = true;
     std::vector<Device> devices;
+
+    bool IsI2c() const { return busType == "I2C"; }
 };
 
 struct UartMaster {

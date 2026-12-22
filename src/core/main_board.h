@@ -53,7 +53,7 @@ struct Ads1015Reading {
 };
 
 // The only API to the main board (MB_MCU). One call = one request frame and one response frame.
-// The typed calls fail with Err::Device when STATUS != OK and with Err::Protocol when the payload size is wrong.
+// The typed calls fail with Err::Device when STATUS != OK and with Err::Protocol when the payload is too short.
 class MainBoard {
 public:
     using Trace = std::function<void(const std::string& dir, const Bytes& frame)>;
@@ -68,6 +68,7 @@ public:
     Result<Response> Transact(uint8_t scmd, const Bytes& payload);
 
     Result<PowerReading> ReadPowerStatus();
+    Result<uint8_t> I2cPing(const I2cTarget& target);  // ACK_OK flag
     Status GpioWrite(uint16_t mask, uint16_t value);
     Result<uint8_t> Pca9685Set(uint8_t bus, uint8_t addr, uint8_t channel, uint8_t dutyPercent);  // OK flag
     Result<uint8_t> Mcp23017Set(uint8_t bus, uint8_t addr, uint8_t maskA, uint8_t valueA);        // OK flag
@@ -79,14 +80,15 @@ public:
     Result<Ads1015Reading> Ads1015ReadChannel(const I2cTarget& target, uint8_t channel);
 
 private:
-    // Transact() plus the STATUS and payload size checks; `payload` receives RESP_PAYLOAD.
-    Status Call(uint8_t scmd, const Bytes& request, size_t responseSize, Bytes& payload);
-    Result<Frame> ReceiveFrame();
+    // Transact() plus the STATUS and minimum payload size checks; `payload` receives RESP_PAYLOAD.
+    Status Call(uint8_t scmd, const Bytes& request, size_t minResponseSize, Bytes& payload);
+    // Reads until the reply to `request` arrives. Anything else on the line is dropped, until the timeout.
+    Result<Response> ReceiveResponse(const Request& request);
 
     std::unique_ptr<ITransport> transport_;
     uint8_t slaveAddr_;
     uint16_t seq_ = 0;
-    int timeoutMs_ = 1000;
+    int timeoutMs_ = 2000;
     Trace trace_;
 };
 

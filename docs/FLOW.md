@@ -25,21 +25,18 @@ boardtest run --port COM22
                          ├ EncodeFrame                  frame.cpp         → 6E 44 03 10 00 00 F9 1B
                          ├ DiscardInput / trace("TX") / Write             SerialPort / MockTransport
                          │ ── receive ──
-                         ├ ReceiveFrame()               main_board.cpp    loop until one complete frame or timeout
-                         │   ├ drop leading bytes ≠ 0x6E                  noise / stale data
-                         │   ├ ScanFrame(buffer)        frame.cpp         read LEN, compute frame size, check CRC
-                         │   │   ├ NeedMore → transport_->Read() for remaining time, append, loop
-                         │   │   ├ Bad      → Err::Protocol "CRC mismatch ..."
-                         │   │   └ Complete → Frame{addr, func, body}, trace("RX")
-                         │   └ deadline passed → Err::Timeout "no complete reply within N ms"
-                         │ ── check the frame ──
-                         ├ func == 0x44 ?                                 else Err::Protocol
-                         ├ DecodeResponseBody(body)     frame.cpp         → Response{scmd, seq, status, payload}
-                         │                                                body < 4 bytes → Err::Protocol
-                         ├ scmd == 0x10 ?  seq == sent seq ?              else Err::Protocol
-                         └ return Response
+                         └ ReceiveResponse(request)     main_board.cpp    loop until the matching reply or timeout
+                             ├ for every position holding 6E 44            anything else is noise / log text
+                             │   ├ ScanFrame(candidate) frame.cpp         read LEN, compute frame size, check CRC
+                             │   │   ├ NeedMore / Bad → try the next position
+                             │   │   └ Complete → Frame{addr, func, body}
+                             │   └ CheckReply           main_board.cpp    DecodeResponseBody → Response, scmd / seq match ?
+                             │       ├ no  → try the next position
+                             │       └ yes → trace("RX"), return Response
+                             ├ no match → transport_->Read() for remaining time, append, loop
+                             └ deadline passed → Err::Timeout "no valid reply within N ms, <reason>, received ..."
                      ├ status == 0x00 (OK) ?                              else Err::Device "STATUS 0x02 (ERR_HW)"
-                     ├ payload.size() == 11 ?                             else Err::Protocol
+                     ├ payload.size() >= 11 ?                             else Err::Protocol
                      └ payload = RESP_PAYLOAD (11 bytes)
                  ├ decode Big-Endian                    main_board.cpp    ReadU16 ×5 + 1 byte
                  └ return PowerReading{v24Mv, v12Mv, v5Mv, v3v3Mv, orinMv, orinOk}
@@ -74,10 +71,10 @@ JSON 解析成 `TestConfig`。這個測項對應的內容：
 - 設定 timeout；有 `--verbose` 時設定 trace，印出每個 TX / RX 封包。
 
 **5. 把 config 攤平成測項清單**（`QcRunner` 建構子，`qc_runner.cpp`）
-依序走過 `boards` → `devices` → `components`，每個 component 變成一個 `TestItem`。24V_DET 是第一個。
+依序走過 `boards` → `devices` → `components`，每個 component 變成一個 `TestItem`；`bus_type` 為 `"I2C"` 的板卡，每個 device 前面會多一個 `I2C_PING` 測項。24V_DET 是第一個。
 
 **6. 分派測項**（`Run()` → `RunItem()`，`qc_runner.cpp`）
-先確認 board 與 device 都是 enabled，再依 `kind` 用 `switch` 分派。`AdcPower` 會呼叫 `RunAdcPower(c, r)`。
+先確認 board 與 device 都是 enabled，再依 `kind` 用 `switch` 分派（`I2C_PING` 測項走 `RunAckCheck()`；失敗時 `Run()` 把該 device 底下的零件標為 SKIP）。`AdcPower` 會呼叫 `RunAdcPower(c, r)`。
 
 **7. 測項邏輯**（`RunAdcPower()`，`qc_runner.cpp`）
 呼叫 `board_.ReadPowerStatus()`。拿到回覆後，依 `key == "v24"` 取出 `v24Mv`，換算成伏特，再和 `[min, max]` 比對。
@@ -112,23 +109,20 @@ TX  6E 44 03 10 00 00 F9 1B
 
 ## 三、接收：讀取回覆與解析
 
-**10. 收齊一個封包**（`MainBoard::ReceiveFrame()`，`main_board.cpp`）
+**10. 找出一個封包**（`MainBoard::ReceiveResponse()`，`main_board.cpp`）
 在 timeout 內反覆執行：
-- 丟掉開頭不是自己 slave 位址（0x6E）的 byte，視為雜訊或舊資料。
-- 用 `ScanFrame()`（`frame.cpp`）檢查緩衝區開頭：讀 LEN 算出整個封包長度，收齊後驗 CRC。
-  - `NeedMore`：還沒收齊，用剩下的時間呼叫 `transport_->Read()` 再讀一批。
-  - `Bad`：CRC 錯誤，回傳 `Err::Protocol`。
-  - `Complete`：得到 `Frame{addr, func, body}`。
-- 時間用完仍未收齊，回傳 `Err::Timeout`，並附上已收到的 byte。
+- 在收到的資料中逐一檢查每個 `6E 44`（自己的 slave 位址與 FUNC）的位置，其他 byte 視為雜訊、log 文字或舊資料。
+- 用 `ScanFrame()`（`frame.cpp`）檢查該位置：讀 LEN 算出整個封包長度，收齊後驗 CRC。還沒收齊（`NeedMore`）或 CRC 錯誤（`Bad`）就試下一個位置；`Complete` 得到 `Frame{addr, func, body}`，進入第 11 步。
+- 都沒有符合的，用剩下的時間呼叫 `transport_->Read()` 再讀一批。
+- 時間用完仍沒有正確的回覆，回傳 `Err::Timeout`，並附上最後一次不符的原因與已收到的 byte。
 
-**11. 檢查封包**（`Transact()`，`main_board.cpp`）
-- FUNC 必須是 0x44。
-- `DecodeResponseBody()`（`frame.cpp`）拆出 `Response{scmd, seq, status, payload}`；body 少於 4 byte 則為錯誤。
-- SCMD 與 SEQ 必須和請求一致，確認這是這次請求的回覆。
+**11. 確認是這次的回覆**（`CheckReply()`，`main_board.cpp`）
+- `DecodeResponseBody()`（`frame.cpp`）拆出 `Response{scmd, seq, status, payload}`；body 少於 4 byte 則不符。
+- SCMD 與 SEQ 必須和請求一致；不符（例如上一筆逾時後才晚到的回覆）就略過，繼續找。
 
 **12. 檢查狀態與長度**（`Call()`，`main_board.cpp`）
 - STATUS 必須是 `0x00`（OK），否則回傳 `Err::Device`，例如 `STATUS 0x02 (ERR_HW)`。
-- RESP_PAYLOAD 長度必須等於 `proto::resp_size` 的定義（POWER_STATUS 為 11）。
+- RESP_PAYLOAD 長度至少要有 `proto::resp_size` 定義的 byte 數（POWER_STATUS 為 11），多出的 byte 忽略。
 
 **13. 解碼數值**（`ReadPowerStatus()`，`main_board.cpp`）
 以 Big-Endian 讀出 5 個 uint16（mV）與 1 個 uint8，回傳 `PowerReading`。
@@ -146,7 +140,7 @@ RX  6E 44 0F | 10 00 00 00 | 5D CA 2E F4 13 92 0C E4 4A 38 01 | 04 0F
     │  │  │    └ SCMD = 0x10 (matches the request)
     │  │  └ LEN = 15 = 4 fixed fields + 11 payload
     │  └ FUNC = 0x44
-    └ ADDR = 0x6E (ReceiveFrame only accepts a frame that starts with our address)
+    └ ADDR = 0x6E (ReceiveResponse only accepts a frame that starts with our address)
 
 PAYLOAD  5D CA  2E F4  13 92  0C E4  4A 38  01
          V24    V12    V5     V3V3   ORIN_V ORIN_OK
@@ -159,12 +153,11 @@ PAYLOAD  5D CA  2E F4  13 92  0C E4  4A 38  01
 
 | 層 | 檢查 | 失敗時 |
 |---|---|---|
-| `ReceiveFrame` / `ScanFrame` | 時間內是否收齊、CRC 是否正確 | `Timeout` / `Protocol` |
-| `Transact` | FUNC、body 長度、SCMD、SEQ | `Protocol` |
-| `Call` | STATUS 是否為 OK、payload 長度是否等於 `resp_size` | `Device` / `Protocol` |
+| `ReceiveResponse` / `ScanFrame` / `CheckReply` | 時間內是否收到位址、FUNC、CRC、body 長度、SCMD、SEQ 都正確的回覆 | `Timeout` |
+| `Call` | STATUS 是否為 OK、payload 長度是否至少為 `resp_size` | `Device` / `Protocol` |
 | `RunAdcPower` | 數值是否落在 `[min, max]` | 測項 FAIL，原因 `out of range` |
 
-前三層的錯誤以 `Status` 往上傳，最後由 `RunAdcPower` 以 `Fail(r, reading.status.Describe())` 寫進該測項的 `detail`。任何一層出錯都只讓這一個測項 FAIL，`QcRunner` 會繼續跑下一個測項。
+前兩層的錯誤以 `Status` 往上傳，最後由 `RunAdcPower` 以 `Fail(r, reading.status.Describe())` 寫進該測項的 `detail`。任何一層出錯都只讓這一個測項 FAIL，`QcRunner` 會繼續跑下一個測項。
 
 ## 五、備註
 
