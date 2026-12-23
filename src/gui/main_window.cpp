@@ -6,9 +6,12 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QMargins>
+#include <QScreen>
 #include <QSplitter>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QWindow>
 
 #include "core/connection.h"
 #include "core/report.h"
@@ -32,6 +35,7 @@ MainWindow::MainWindow(const QString& configPath, QWidget* parent)
     : QMainWindow(parent), worker_(new QcWorker(ReportFolder())) {
     SetupUi();
     ConnectSignals();
+    CenterOnScreen();
     worker_->moveToThread(&thread_);
     connect(&thread_, &QThread::finished, worker_, &QObject::deleteLater);
     thread_.start();
@@ -81,6 +85,17 @@ void MainWindow::SetupUi() {
     layout->addWidget(connection_);
     layout->addWidget(banner_);
     layout->addWidget(splitter, 1);
+}
+
+void MainWindow::CenterOnScreen() {
+    // Creates the native window, the size of its title bar and borders is not known before.
+    winId();
+    const QMargins frame = windowHandle()->frameMargins();
+    const QRect available = screen()->availableGeometry();
+    resize(size().boundedTo(available.marginsRemoved(frame).size()));
+    const QRect outer = QRect(QPoint(0, 0), size()).marginsAdded(frame);
+    move(available.x() + (available.width() - outer.width()) / 2,
+         available.y() + (available.height() - outer.height()) / 2);
 }
 
 void MainWindow::ConnectSignals() {

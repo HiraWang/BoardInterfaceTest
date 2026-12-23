@@ -32,6 +32,8 @@ public:
 
 private:
     void SetupUi();
+    // Smaller than the default size if the screen is.
+    void CenterOnScreen();
     void ConnectSignals();
     void SetState(LinkState state);
     void ClearResults();
