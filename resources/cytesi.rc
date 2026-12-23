@@ -1,0 +1,2 @@
+// Icon of the programs. Qt uses the name IDI_ICON1 for the windows and the task bar too.
+IDI_ICON1 ICON "cytesi.ico"

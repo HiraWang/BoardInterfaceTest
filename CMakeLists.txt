@@ -61,6 +61,13 @@ endif()
 add_executable(boardtest
 	src/cli/main.cpp)
 
+# Icon of the programs, made from the CYTESI logo.
+set_source_files_properties(resources/cytesi.rc PROPERTIES
+	OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/resources/cytesi.ico)
+if (WIN32)
+	target_sources(boardtest PRIVATE resources/cytesi.rc)
+endif()
+
 target_link_libraries(boardtest PRIVATE bt_core)
 
 # boardtest reads its default config from config/ beside the executable (reports go to report/ there),
@@ -148,6 +155,9 @@ if (BT_BUILD_GUI)
 		src/gui/widgets/cytesi_tree.cpp)
 
 	target_link_libraries(boardtest_gui PRIVATE bt_core Qt6::Widgets Qt6::Core Qt6::Gui)
+	if (WIN32)
+		target_sources(boardtest_gui PRIVATE resources/cytesi.rc)
+	endif()
 
 	# config/ is copied by boardtest_config, both programs are in the same folder.
 	add_dependencies(boardtest_gui boardtest_config)

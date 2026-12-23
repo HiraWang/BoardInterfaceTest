@@ -22,6 +22,7 @@ src/core/   不依賴 Qt 的核心函式庫 bt_core（之後的 Qt GUI 直接重
 src/cli/main.cpp          命令列程式 boardtest
 src/gui/                  Qt GUI boardtest_gui（main_window、qc_worker、views/ 畫面區塊、widgets/ 共用元件）
 config/                   測試 config（test_config_3boards.json，合作工程師提供）
+resources/                cytesi.ico、cytesi.rc（執行檔與視窗的圖示，由 CYTESI logo 產生）
 docs/                     PROTOCOL.md（通訊協定）、OPEN_ITEMS.md（待確認事項）、GUI.md（GUI 需求與設計）、FLOW.md（呼叫流程：命令列到封包）
 ```
 
