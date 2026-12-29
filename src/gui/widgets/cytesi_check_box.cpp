@@ -1,5 +1,6 @@
 #include "gui/widgets/cytesi_check_box.h"
 
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPen>
 #include <QPolygonF>
@@ -25,6 +26,13 @@ QSize CytesiCheckBox::sizeHint() const {
 
 bool CytesiCheckBox::hitButton(const QPoint& pos) const { return rect().contains(pos); }
 
+void CytesiCheckBox::mousePressEvent(QMouseEvent* event) {
+    // Qt sets this attribute on Tab but does not clear it when the mouse is used again.
+    window()->setAttribute(Qt::WA_KeyboardFocusChange, false);
+    update();
+    QCheckBox::mousePressEvent(event);
+}
+
 void CytesiCheckBox::paintEvent(QPaintEvent* event) {
     Q_UNUSED(event);
     QColor border(kColorBlack);
@@ -41,7 +49,9 @@ void CytesiCheckBox::paintEvent(QPaintEvent* event) {
     painter.setRenderHint(QPainter::Antialiasing);
     const QRectF box(1.0, (height() - kBoxSize) / 2.0, kBoxSize, kBoxSize);
     painter.setBrush(fill);
-    painter.setPen(QPen(border, hasFocus() ? 3 : 2));
+    // Only focus reached with the keyboard is marked; a clicked widget goes back to its normal border.
+    const bool keyboardFocus = hasFocus() && window()->testAttribute(Qt::WA_KeyboardFocusChange);
+    painter.setPen(QPen(border, keyboardFocus ? 3 : 2));
     painter.drawRoundedRect(box, 3.0, 3.0);
     if (isChecked()) {
         QPolygonF tick;

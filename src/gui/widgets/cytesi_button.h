@@ -7,7 +7,7 @@
 
 namespace bt::gui {
 
-// Rounded push button whose colour fades while the mouse is over it.
+// Rounded push button whose colour and border width fade while the mouse is over it.
 class CytesiButton : public QPushButton {
     Q_OBJECT
 
@@ -20,11 +20,17 @@ public:
 
 protected:
     void paintEvent(QPaintEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
     void enterEvent(QEnterEvent* event) override;
     void leaveEvent(QEvent* event) override;
+    void focusInEvent(QFocusEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
+    void changeEvent(QEvent* event) override;
 
 private:
     void FadeTo(const QColor& color);
+    // Fades the border to the width that fits the current mouse, press and focus state.
+    void UpdateBorder();
 
     QColor idleColor_;
     QColor hoverColor_;
@@ -32,6 +38,9 @@ private:
     QColor textColor_;
     QColor currentColor_;
     QVariantAnimation animation_;
+    qreal borderWidth_;
+    qreal borderTarget_;
+    QVariantAnimation borderAnimation_;
 };
 
 }  // namespace bt::gui

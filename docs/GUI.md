@@ -30,7 +30,7 @@
 - **只參考風格，元件全部重新寫**：不複製 `MCUControllerCPP` 的程式碼與圖示，不使用 MET 的 logo。
 - **目錄**：`src/gui/main.cpp`、`src/gui/main_window.*`、`src/gui/views/`（畫面區塊）、`src/gui/widgets/`（共用元件與 `color.h`）、`src/gui/qc_worker.*`（在 worker thread 執行測試，以 signal 回報）。
 - **命名**：共用元件的類別以 `Cytesi` 開頭，例如 `CytesiButton`、`CytesiTree`；其餘依 `CLAUDE.md` 的命名慣例。
-- **外觀**：深灰底、淺灰圓角卡片、黑色邊框、滑過與按下時會變色的按鈕。捲軸用 `CytesiScrollBar`，滑塊為白色（含邊框），只有靠外框的兩個角是圓角，與清單、Log 外框（半徑 5px）的內緣貼合，滑過與按下時內部變色，軌道為深灰、靠內容的一側有 2px 黑框，有捲動區域的元件都以 `CytesiScrollBar::Install()` 套用。下拉選單（`CytesiComboBox`）的清單在元件下方展開。
+- **外觀**：深灰底、淺灰圓角卡片、黑色邊框、滑過與按下時會變色的按鈕。按鈕與核取方塊的邊框為 2px，用鍵盤（Tab）移到時加粗為 3px；按鈕在滑鼠滑過與按下時也加粗為 3px，滑鼠離開後還原，粗細與底色都以 150 ms 動畫變化。捲軸用 `CytesiScrollBar`，滑塊為白色（含邊框），只有靠外框的兩個角是圓角，與清單、Log 外框（半徑 5px）的內緣貼合，滑過與按下時內部變色，軌道為深灰、靠內容的一側有 2px 黑框，有捲動區域的元件都以 `CytesiScrollBar::Install()` 套用。下拉選單（`CytesiComboBox`）的清單在元件下方展開。
 - **圖示**：執行檔、視窗與工作列使用 `resources/cytesi.ico`（白底，只放 CYTESI logo 的字母「C」，因為完整 logo 縮小後無法辨識），`boardtest` 也使用同一個圖示。
 - **視窗可縮放**：初始大小同範本（1260×880，螢幕放不下時縮小），開啟時置中於螢幕，不固定全螢幕；測項清單隨視窗伸縮，元件避免寫死尺寸。
 
