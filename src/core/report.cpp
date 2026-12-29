@@ -14,7 +14,8 @@ namespace {
 const char* const kSheetName = "Report";
 const char* const kTitle = "品質檢測樹狀清單 (Board → IC → 連接零件)";
 const char* const kNone = "-";
-const char* const kDirect = "直連";  // device not behind a multiplexer
+const char* const kIncompleteResult = "未完整";  // ReportRow::incomplete
+const char* const kDirect = "直連";              // device not behind a multiplexer
 
 // Table columns, the same in the CSV (after the level column) and the .xlsx.
 const std::vector<std::string> kColumns = {"板卡 / 角色 / 零件",       "匯流排", "IC / 類型", "Addr", "MUX", "結果",
@@ -23,6 +24,7 @@ const std::vector<std::string> kColumns = {"板卡 / 角色 / 零件",       "�
 // Outcome of a board or a device from those of its items.
 struct Tally {
     bool anyPass = false;
+    bool anyComponentPass = false;  // anyPass without the ACK checks
     bool anyFail = false;
     bool anyLeftOut = false;
     bool anyPending = false;
@@ -33,12 +35,16 @@ struct Tally {
             anyPending = true;
             return;
         }
-        if (r->outcome == Outcome::Pass) anyPass = true;
+        if (r->outcome == Outcome::Pass) {
+            anyPass = true;
+            if (r->id.component != kAckCheckName) anyComponentPass = true;
+        }
         if (r->outcome == Outcome::Fail) anyFail = true;
         if (r->leftOut) anyLeftOut = true;
     }
     void Add(const Tally& other) {
         anyPass = anyPass || other.anyPass;
+        anyComponentPass = anyComponentPass || other.anyComponentPass;
         anyFail = anyFail || other.anyFail;
         anyLeftOut = anyLeftOut || other.anyLeftOut;
         anyPending = anyPending || other.anyPending;
@@ -48,10 +54,14 @@ struct Tally {
         if (anyPass) return Outcome::Pass;
         return Outcome::Skip;  // nothing ran: disabled, left out or empty
     }
-    const char* Text() const {
+    bool Incomplete() const { return Summary() == Outcome::Pass && anyLeftOut; }
+    const char* Text(RowLevel level) const {
         switch (Summary()) {
             case Outcome::Pass:
-                return anyLeftOut ? "已測項目通過，部分項目未測" : "全部通過";
+                if (!Incomplete()) return "全部通過";
+                if (anyComponentPass) return "已測項目通過，部分項目未測";
+                // Only the ACK check ran; a device row shows its result in front of this text.
+                return level == RowLevel::Board ? "僅 I2C ACK 通過，零件未測試" : "零件未測試";
             case Outcome::Fail:
                 return "有不良項目";
             case Outcome::Skip:
@@ -122,9 +132,10 @@ const ItemResult* ResultAt(const std::vector<ItemResult>& results, size_t index,
 
 void SetSummary(ReportRow& row, const Tally& tally) {
     row.outcome = tally.Summary();
+    row.incomplete = tally.Incomplete();
     row.pending = tally.anyPending;
-    row.cells[kReportResultColumn] = ToString(row.outcome);
-    row.cells[kReportDescriptionColumn] = tally.Text();
+    row.cells[kReportResultColumn] = row.incomplete ? kIncompleteResult : ToString(row.outcome);
+    row.cells[kReportDescriptionColumn] = tally.Text(row.level);
 }
 
 // ---------------------------------------------------------------------------
@@ -169,9 +180,9 @@ const char* const kSkipFill = "EEEEEE";
 const char* const kSkipText = "6C757D";
 const char* const kPassBanner = "28A745";
 const char* const kFailBanner = "DC3545";
-const char* const kIncompleteBanner = "FFF3CD";
+const char* const kIncompleteFill = "FFF3CD";
 const char* const kBannerText = "FFFFFF";
-const char* const kIncompleteBannerText = "664D03";
+const char* const kIncompleteText = "664D03";
 const char* const kTitleFill = "F2F2F2";
 
 // Cell styles of the rows with one outcome.
@@ -190,6 +201,7 @@ struct ReportStyles {
     OutcomeStyles pass;
     OutcomeStyles fail;
     OutcomeStyles skip;
+    OutcomeStyles incomplete;
 };
 
 int AddStyle(std::vector<XlsxStyle>& styles, const XlsxStyle& style) {
@@ -231,8 +243,8 @@ ReportStyles AddReportStyles(std::vector<XlsxStyle>& styles) {
     s.bannerPass = AddStyle(styles, banner);
     banner.fillColor = kFailBanner;
     s.bannerFail = AddStyle(styles, banner);
-    banner.fillColor = kIncompleteBanner;
-    banner.fontColor = kIncompleteBannerText;
+    banner.fillColor = kIncompleteFill;
+    banner.fontColor = kIncompleteText;
     s.bannerIncomplete = AddStyle(styles, banner);
 
     XlsxStyle title;
@@ -248,11 +260,13 @@ ReportStyles AddReportStyles(std::vector<XlsxStyle>& styles) {
     s.pass = AddOutcomeStyles(styles, kPassFill, kPassText, true);
     s.fail = AddOutcomeStyles(styles, kFailFill, kFailText, true);
     s.skip = AddOutcomeStyles(styles, kSkipFill, kSkipText, false);
+    s.incomplete = AddOutcomeStyles(styles, kIncompleteFill, kIncompleteText, true);
     return s;
 }
 
-const OutcomeStyles& StylesFor(const ReportStyles& s, Outcome o) {
-    switch (o) {
+const OutcomeStyles& StylesFor(const ReportStyles& s, const ReportRow& r) {
+    if (r.incomplete) return s.incomplete;
+    switch (r.outcome) {
         case Outcome::Pass:
             return s.pass;
         case Outcome::Fail:
@@ -295,7 +309,7 @@ std::string SpanRange(size_t rowIndex) {
 }
 
 XlsxRow TableRow(const ReportRow& r, const ReportStyles& styles) {
-    const OutcomeStyles& s = StylesFor(styles, r.outcome);
+    const OutcomeStyles& s = StylesFor(styles, r);
     const int level = LevelIndex(r.level);
     XlsxRow row;
     row.outlineLevel = level;

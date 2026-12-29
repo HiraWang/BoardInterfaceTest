@@ -100,6 +100,10 @@ void TestTreeView::ShowRow(size_t index, int runningItem) {
         CytesiTree::SetRowColor(item, kColorGrayLight, kColorBlack, row.level == RowLevel::Board);
         return;
     }
+    if (row.incomplete) {
+        CytesiTree::SetRowColor(item, kColorRunningFill, kColorRunningText, true);
+        return;
+    }
     switch (row.outcome) {
         case Outcome::Pass:
             CytesiTree::SetRowColor(item, kColorPassFill, kColorPassText, true);

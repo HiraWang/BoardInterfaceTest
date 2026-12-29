@@ -32,6 +32,7 @@ enum class RowLevel { Board, Device, Component };
 struct ReportRow {
     RowLevel level = RowLevel::Component;
     Outcome outcome = Outcome::Skip;
+    bool incomplete = false;         // board or device: what ran passed, but items were left out (ItemResult::leftOut)
     std::vector<std::string> cells;  // one per ReportColumns()
     int itemIndex = -1;    // QcRunner::Items() entry shown by this row: a component, or the ACK check of a device
     bool pending = false;  // some results of this row or of the rows below it are not there yet

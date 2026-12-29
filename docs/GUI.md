@@ -46,6 +46,7 @@
 | 清單列 PASS | `#d1e7dd`，文字 `#0f5132` |
 | 清單列 FAIL | `#f8d7da`，文字 `#842029` |
 | 清單列 SKIP | `#eeeeee`，文字 `#6c757d` |
+| 清單列未完整（IC、板卡） | 與測試中相同的黃色 |
 
 清單列用淺色，因為整列使用飽和的紅、綠會太刺眼；這幾個顏色取自範本與 `.xlsx` 報告。
 
@@ -135,7 +136,7 @@
 - `cancel`：由 UI thread 設為 `true` 即停止。執行中的那一項會跑完並關閉輸出，不在一筆請求的中途中斷。
 - 沒有執行的項目一律回報為 SKIP，`detail` 寫明原因。操作員回答前就停止的測項也是 SKIP，不算 FAIL。
 - 結果固定與 `Items()` 一一對應，`Logger` 也依序呼叫，所以 GUI 由已收到的筆數就知道目前執行到哪一項。
-- 沒有 FAIL、但有項目因為沒選取、跳過人工確認或停止而沒測時，`ItemResult::leftOut` 為 `true`，`ReportTable::verdict` 為 `Incomplete`。config 停用的項目不算。
+- 沒有 FAIL、但有項目因為沒選取、跳過人工確認或停止而沒測時，`ItemResult::leftOut` 為 `true`，`ReportTable::verdict` 為 `Incomplete`；所屬的 IC 與板卡列有 PASS 時，`ReportRow::incomplete` 為 `true`，顯示黃底「未完整」，不顯示 PASS。範本在這種情況顯示 PASS（板卡為「整板良品」），這裡刻意不同。config 停用的項目不算。
 
 ### 4. 連線（已完成）
 原本在 `main.cpp` 的連線程式已移到 `src/core/connection.*`，命令列工具與 GUI 共用：
