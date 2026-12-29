@@ -26,7 +26,7 @@ src/gui/                  Qt GUI boardtest_gui（main_window、qc_worker、views
 config/                   測試 config（test_config_3boards.json，合作工程師提供）
 cmake/                    建置時產生程式版本（git commit），供 .log 使用
 resources/                cytesi.ico、cytesi.rc（執行檔與視窗的圖示，由 CYTESI logo 產生）
-docs/                     PROTOCOL.md（通訊協定）、OPEN_ITEMS.md（待確認事項）、GUI.md（GUI 需求與設計）、FLOW.md（呼叫流程：命令列到封包）
+docs/                     PROTOCOL.md（通訊協定）、OPEN_ITEMS.md（待確認事項）、GUI.md（GUI 需求與設計）、FLOW.md（呼叫流程：命令列到封包）、HARDWARE_TEST.md（上板測試流程）
 ```
 
 ## 建置（VS Code）
