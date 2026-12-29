@@ -103,6 +103,7 @@
 - 只測一部分或中途停止、且沒有 FAIL 時，橫幅顯示黃底的「未完整測試」，不顯示 PASS；`.xlsx` 報告相同。
 - 失敗項目列在 Log，內容與 CLI 最後的失敗列表相同；清單自動捲到第一個 FAIL。
 - 報告存檔：與 CLI 相同，跑完呼叫 `WriteCsvReport()`、`WriteXlsxReport()`（`report.h`）存到執行檔旁的 `report/report_<日期>_<時間>.csv` / `.xlsx`；板子序號、操作員暫不加（#24）。範本的「匯出報告」是手動存 CSV 與 JSON；GUI 已自動存檔，按鈕改成開啟報告資料夾。
+- 除錯 log：與 CLI 相同，測試時由 `QcWorker` 以 `RunLog`（`run_log.h`）邊測邊寫入同名的 `.log`，格式見 `README.md`；只測選取項、中途停止時也會存。
 - 換板重測：結束後可直接再按「開始」測下一塊板，不必重新選 config 或重開 port。
 
 ### 6. Log 與手動收發

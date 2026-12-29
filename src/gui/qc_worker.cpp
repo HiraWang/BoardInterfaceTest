@@ -10,6 +10,13 @@
 
 namespace bt::gui {
 
+namespace {
+
+// The core opens files by their name in the system code page.
+std::string LocalPath(const QString& path) { return path.toLocal8Bit().toStdString(); }
+
+}  // namespace
+
 QcWorker::QcWorker(const QString& reportFolder) : reportFolder_(reportFolder) {}
 
 // ---------------------------------------------------------------------------
@@ -30,13 +37,15 @@ void QcWorker::Close() {
         Qt::QueuedConnection);
 }
 
-void QcWorker::Start(std::shared_ptr<const TestConfig> config, const std::vector<bool>& selected, bool skipManual) {
+void QcWorker::Start(std::shared_ptr<const TestConfig> config, const QString& configPath,
+                     const std::vector<bool>& selected, bool skipManual) {
     cancel_ = false;  // here, not in DoRun(): a stop requested right after this call must not get lost
     RunOptions options;
     options.selected = selected;
     options.skipManual = skipManual;
     options.cancel = &cancel_;
-    QMetaObject::invokeMethod(this, [this, config, options]() { DoRun(config, options); }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(
+        this, [this, config, configPath, options]() { DoRun(config, configPath, options); }, Qt::QueuedConnection);
 }
 
 void QcWorker::RequestStop() {
@@ -71,20 +80,48 @@ void QcWorker::DoOpen(const Connection& conn, bool useMock, const std::shared_pt
         board_ = std::move(opened.value);
     }
     simulated_ = useMock;
+    conn_ = conn;
     board_->SetTrace([this](const std::string& dir, const Bytes& frame) {
         emit FrameTraced(QString::fromStdString(dir + " " + ToHex(frame)));
+        if (runLog_ != nullptr) runLog_->AddFrame(dir, frame);
     });
     emit OpenFinished(true, QString());
 }
 
-void QcWorker::DoRun(const std::shared_ptr<const TestConfig>& config, const RunOptions& options) {
+void QcWorker::DoRun(const std::shared_ptr<const TestConfig>& config, const QString& configPath, RunOptions options) {
     if (board_ != nullptr) {
-        QcRunner runner(*board_, *config,
-                        [this](const ItemId& id, const std::string& question) { return AskOperator(id, question); });
         const std::time_t startedAt = std::time(nullptr);
-        const std::vector<ItemResult> results =
-            runner.Run([this](const ItemResult& r) { emit ItemFinished(r); }, options);
-        SaveReports(*config, results, startedAt);
+        const QString basePath = QDir::toNativeSeparators(
+            QDir(reportFolder_).filePath(QString::fromStdString(ReportBaseName(startedAt, simulated_))));
+        RunLog log;
+        options.onItemStart = [&log](size_t index, const TestItem& item) { log.StartItem(index, item); };
+        RunLogInfo info;
+        info.program = "boardtest_gui";
+        info.configPath = QDir::toNativeSeparators(configPath).toStdString();
+        info.conn = conn_;
+        info.simulated = simulated_;
+        info.startedAt = startedAt;
+        const Status logOpened = log.Open(LocalPath(basePath + ".log"), info, *config, options);
+        runLog_ = &log;
+
+        const QcRunner::Prompt prompt = [this](const ItemId& id, const std::string& question) {
+            return AskOperator(id, question);
+        };
+        QcRunner runner(*board_, *config, [&log, &prompt](const ItemId& id, const std::string& question) {
+            return log.Ask(prompt, id, question);
+        });
+        const std::vector<ItemResult> results = runner.Run(
+            [this, &log](const ItemResult& r) {
+                log.EndItem(r);
+                emit ItemFinished(r);
+            },
+            options);
+        runLog_ = nullptr;
+
+        SaveReports(*config, results, basePath);
+        Status logSaved = logOpened;
+        if (logOpened.Ok()) logSaved = log.Close(BuildReportTable(*config, results));
+        ReportFileSaved(basePath + ".log", logSaved);
     }
     emit RunFinished();
 }
@@ -99,19 +136,18 @@ bool QcWorker::AskOperator(const ItemId& id, const std::string& question) {
     return answered_ && confirmed_;
 }
 
-void QcWorker::SaveReports(const TestConfig& config, const std::vector<ItemResult>& results, std::time_t startedAt) {
-    const QString base = QDir(reportFolder_).filePath(QString::fromStdString(ReportBaseName(startedAt, simulated_)));
-    for (const QString& extension : {QString(".csv"), QString(".xlsx")}) {
-        const QString path = QDir::toNativeSeparators(base + extension);
-        // The core opens files by their name in the system code page.
-        const std::string file = path.toLocal8Bit().toStdString();
-        const Status saved = extension == ".csv" ? WriteCsvReport(file, config, results)
-                                                 : WriteXlsxReport(file, config, results, simulated_);
-        if (saved.Ok()) {
-            emit ReportSaved("報告：" + path);
-        } else {
-            emit ReportSaved("報告存檔失敗：" + QString::fromLocal8Bit(saved.Describe().c_str()));
-        }
+void QcWorker::SaveReports(const TestConfig& config, const std::vector<ItemResult>& results, const QString& basePath) {
+    const QString csv = basePath + ".csv";
+    ReportFileSaved(csv, WriteCsvReport(LocalPath(csv), config, results));
+    const QString xlsx = basePath + ".xlsx";
+    ReportFileSaved(xlsx, WriteXlsxReport(LocalPath(xlsx), config, results, simulated_));
+}
+
+void QcWorker::ReportFileSaved(const QString& path, const Status& saved) {
+    if (saved.Ok()) {
+        emit ReportSaved("報告：" + path);
+    } else {
+        emit ReportSaved("報告存檔失敗：" + QString::fromLocal8Bit(saved.Describe().c_str()));
     }
 }
 

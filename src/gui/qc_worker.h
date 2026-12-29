@@ -10,6 +10,7 @@
 
 #include "core/connection.h"
 #include "core/qc_runner.h"
+#include "core/run_log.h"
 #include "core/test_config.h"
 
 namespace bt::gui {
@@ -25,8 +26,9 @@ public:
     // `config` describes the simulated main board, it is only used with `useMock`.
     void Open(const Connection& conn, bool useMock, std::shared_ptr<const TestConfig> config);
     void Close();
-    // `selected` as in RunOptions::selected.
-    void Start(std::shared_ptr<const TestConfig> config, const std::vector<bool>& selected, bool skipManual);
+    // `selected` as in RunOptions::selected; `configPath` is only named in the log.
+    void Start(std::shared_ptr<const TestConfig> config, const QString& configPath, const std::vector<bool>& selected,
+               bool skipManual);
     // Ends the run after the item in progress; a waiting question counts as not answered.
     void RequestStop();
     // The operator's answer to PromptRequested().
@@ -45,14 +47,18 @@ signals:
 
 private:
     void DoOpen(const Connection& conn, bool useMock, const std::shared_ptr<const TestConfig>& config);
-    void DoRun(const std::shared_ptr<const TestConfig>& config, const RunOptions& options);
+    void DoRun(const std::shared_ptr<const TestConfig>& config, const QString& configPath, RunOptions options);
     void DoSendRaw(const Bytes& data);
     bool AskOperator(const ItemId& id, const std::string& question);
-    void SaveReports(const TestConfig& config, const std::vector<ItemResult>& results, std::time_t startedAt);
+    // `basePath`: full path of the report files without the extension.
+    void SaveReports(const TestConfig& config, const std::vector<ItemResult>& results, const QString& basePath);
+    void ReportFileSaved(const QString& path, const Status& saved);
 
     const QString reportFolder_;
     std::unique_ptr<MainBoard> board_;  // worker thread only
     bool simulated_ = false;            // worker thread only: board_ is the simulated one
+    Connection conn_;                   // worker thread only: how board_ was opened
+    RunLog* runLog_ = nullptr;          // worker thread only: the log of the run in progress
     std::atomic<bool> cancel_{false};
     QMutex mutex_;  // guards answered_ and confirmed_
     QWaitCondition answer_;

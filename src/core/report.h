@@ -15,7 +15,10 @@
 
 namespace bt {
 
-// "report_20261221_143005", from the local time the run started; add ".csv" / ".xlsx".
+// Creates the folder of the file `path` when it does not exist yet.
+Status CreateParentFolder(const std::string& path);
+
+// "report_20261221_143005", from the local time the run started; add ".csv" / ".xlsx" / ".log".
 // `simulated` gives "mock_report_...", in ASCII because the system code page may lack the Chinese characters.
 std::string ReportBaseName(std::time_t startedAt, bool simulated = false);
 

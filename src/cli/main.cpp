@@ -29,6 +29,7 @@
 #include "core/protocol.h"
 #include "core/qc_runner.h"
 #include "core/report.h"
+#include "core/run_log.h"
 #include "core/serial_port.h"
 #include "core/test_config.h"
 
@@ -39,7 +40,7 @@ namespace {
 // Defaults, keep in sync with the help text and README.md (kDefaultTimeoutMs is in core/connection.h).
 // The default config and the reports are beside boardtest.exe, wherever the command is run from.
 const char* const kDefaultConfigPath = "config/test_config_3boards.json";  // relative to the executable
-const char* const kReportDir = "report";  // relative to the executable: report_<date>_<time>.csv / .xlsx
+const char* const kReportDir = "report";  // relative to the executable: report_<date>_<time>.csv / .xlsx / .log
 
 // Folder holding the running executable; falls back to the folder of argv[0].
 std::filesystem::path ExecutableDir(const char* argv0) {
@@ -145,7 +146,8 @@ void Usage() {
         "  --mock             use the simulated main board instead of a COM port\n"
         "  --verbose          print every TX / RX frame\n"
         "\n"
-        "run / selftest save report/report_<YYYYMMDD>_<HHMMSS>.csv and .xlsx beside boardtest.exe\n"
+        "run / selftest save report/report_<YYYYMMDD>_<HHMMSS>.csv, .xlsx and .log\n"
+        "beside boardtest.exe (.log: every frame and result, for debugging)\n"
         "\n"
         "exit code: 0 all passed (SKIP included), 1 test failure, 2 usage / config / port error");
 }
@@ -174,8 +176,7 @@ void PrintFrame(const std::string& dir, const Bytes& frame) {
     std::printf("    %s %s\n", dir.c_str(), ToHex(frame).c_str());
 }
 
-std::unique_ptr<MainBoard> OpenBoard(const Connection& conn, bool useMock, const TestConfig& config, bool injectFault,
-                                     bool verbose) {
+std::unique_ptr<MainBoard> OpenBoard(const Connection& conn, bool useMock, const TestConfig& config, bool injectFault) {
     std::unique_ptr<MainBoard> board;
     if (useMock) {
         board = OpenMockMainBoard(conn, config, injectFault);
@@ -187,13 +188,32 @@ std::unique_ptr<MainBoard> OpenBoard(const Connection& conn, bool useMock, const
         }
         board = std::move(opened.value);
     }
-    if (verbose) board->SetTrace(PrintFrame);
     return board;
 }
 
+// An explicit --config is relative to the current directory, as usual on the command line.
+std::string ConfigPath(const Args& a) { return a.Get("--config", BesideExecutable(a.exeDir, kDefaultConfigPath)); }
+
+// Paths are in the system code page, the log is UTF-8.
+std::string PathToUtf8(const std::string& path) {
+#ifdef _WIN32
+    const int wideSize = MultiByteToWideChar(CP_ACP, 0, path.c_str(), -1, nullptr, 0);
+    if (wideSize <= 0) return path;
+    std::wstring wide(static_cast<size_t>(wideSize), L'\0');
+    MultiByteToWideChar(CP_ACP, 0, path.c_str(), -1, wide.data(), wideSize);
+    const int size = WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    if (size <= 0) return path;
+    std::string utf8(static_cast<size_t>(size), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), -1, utf8.data(), size, nullptr, nullptr);
+    utf8.pop_back();  // the terminating zero
+    return utf8;
+#else
+    return path;
+#endif
+}
+
 bool LoadConfig(const Args& a, TestConfig& out) {
-    // An explicit --config is relative to the current directory, as usual on the command line.
-    Result<TestConfig> config = LoadTestConfig(a.Get("--config", BesideExecutable(a.exeDir, kDefaultConfigPath)));
+    Result<TestConfig> config = LoadTestConfig(ConfigPath(a));
     if (!config.Ok()) {
         std::fprintf(stderr, "error: %s\n", config.status.Describe().c_str());
         return false;
@@ -280,14 +300,40 @@ std::string LinkText(const Connection& conn, bool useMock) {
 }
 
 int RunQc(MainBoard& board, const TestConfig& config, const QcRunner::Prompt& prompt, const Connection& conn,
-          bool useMock, const std::filesystem::path& exeDir) {
+          bool useMock, const Args& a) {
     std::printf("profile %s (schema %s), %s, slave address %s\n\n", config.profileName.c_str(),
                 config.schemaVersion.c_str(), LinkText(conn, useMock).c_str(), HexByte(board.SlaveAddr()).c_str());
 
-    QcRunner runner(board, config, prompt);
-    const ColumnWidths widths = MeasureColumns(runner.Items());
     const std::time_t startedAt = std::time(nullptr);
-    const std::vector<ItemResult> results = runner.Run([&widths](const ItemResult& r) { PrintResult(r, widths); });
+    const std::string reportBase =
+        BesideExecutable(a.exeDir, std::string(kReportDir) + "/" + ReportBaseName(startedAt, useMock));
+    RunLog log;
+    RunOptions options;
+    options.onItemStart = [&log](size_t index, const TestItem& item) { log.StartItem(index, item); };
+    RunLogInfo info;
+    info.program = "boardtest";
+    info.configPath = PathToUtf8(ConfigPath(a));
+    info.conn = conn;
+    info.simulated = useMock;
+    info.startedAt = startedAt;
+    const Status logOpened = log.Open(reportBase + ".log", info, config, options);
+    const bool verbose = a.Flag("--verbose");
+    board.SetTrace([&log, verbose](const std::string& dir, const Bytes& frame) {
+        if (verbose) PrintFrame(dir, frame);
+        log.AddFrame(dir, frame);
+    });
+
+    QcRunner runner(board, config, [&log, &prompt](const ItemId& id, const std::string& question) {
+        return log.Ask(prompt, id, question);
+    });
+    const ColumnWidths widths = MeasureColumns(runner.Items());
+    const std::vector<ItemResult> results = runner.Run(
+        [&widths, &log](const ItemResult& r) {
+            PrintResult(r, widths);
+            log.EndItem(r);
+        },
+        options);
+    board.SetTrace(nullptr);  // it refers to `log`
 
     int pass = 0, fail = 0, skip = 0;
     for (const ItemResult& r : results) {
@@ -313,10 +359,11 @@ int RunQc(MainBoard& board, const TestConfig& config, const QcRunner::Prompt& pr
     std::printf("\n%d passed, %d failed, %d skipped\n", pass, fail, skip);
     std::printf("RESULT: %s\n", fail == 0 ? "PASS" : "FAIL");
 
-    const std::string reportBase =
-        BesideExecutable(exeDir, std::string(kReportDir) + "/" + ReportBaseName(startedAt, useMock));
     PrintReportSaved(reportBase + ".csv", WriteCsvReport(reportBase + ".csv", config, results));
     PrintReportSaved(reportBase + ".xlsx", WriteXlsxReport(reportBase + ".xlsx", config, results, useMock));
+    Status logSaved = logOpened;
+    if (logOpened.Ok()) logSaved = log.Close(BuildReportTable(config, results));
+    PrintReportSaved(reportBase + ".log", logSaved);
     return fail == 0 ? 0 : 1;
 }
 
@@ -336,9 +383,9 @@ int CmdRun(const Args& a) {
     Connection conn;
     if (!ResolveConnection(a, config, conn)) return 2;
     const bool useMock = a.Flag("--mock");
-    std::unique_ptr<MainBoard> board = OpenBoard(conn, useMock, config, false, a.Flag("--verbose"));
+    std::unique_ptr<MainBoard> board = OpenBoard(conn, useMock, config, false);
     if (board == nullptr) return 2;
-    return RunQc(*board, config, AskOperator, conn, useMock, a.exeDir);
+    return RunQc(*board, config, AskOperator, conn, useMock, a);
 }
 
 int CmdSelftest(const Args& a) {
@@ -347,8 +394,8 @@ int CmdSelftest(const Args& a) {
     Connection conn;
     if (!ResolveConnection(a, config, conn)) return 2;
     const bool injectFault = a.Flag("--inject-fault");
-    std::unique_ptr<MainBoard> board = OpenBoard(conn, true, config, injectFault, a.Flag("--verbose"));
-    const int rc = RunQc(*board, config, MakeAutoOperator(injectFault), conn, true, a.exeDir);
+    std::unique_ptr<MainBoard> board = OpenBoard(conn, true, config, injectFault);
+    const int rc = RunQc(*board, config, MakeAutoOperator(injectFault), conn, true, a);
     if (!injectFault) return rc;
 
     // With faults injected, the run is only correct if the runner reported failures.
@@ -372,8 +419,9 @@ int CmdSend(const Args& a) {
     if (!LoadConfig(a, config)) return 2;
     Connection conn;
     if (!ResolveConnection(a, config, conn)) return 2;
-    std::unique_ptr<MainBoard> board = OpenBoard(conn, a.Flag("--mock"), config, false, true);
+    std::unique_ptr<MainBoard> board = OpenBoard(conn, a.Flag("--mock"), config, false);
     if (board == nullptr) return 2;
+    board->SetTrace(PrintFrame);
 
     const uint8_t code = static_cast<uint8_t>(scmd);
     std::printf("%s (%s) to %s\n", proto::CommandName(code), HexByte(code).c_str(),

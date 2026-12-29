@@ -51,6 +51,8 @@ struct RunOptions {
     // Set to true from another thread to stop: the item in progress is finished (its output is turned off), the rest is
     // not run. A Prompt that is waiting must return false by itself.
     const std::atomic<bool>* cancel = nullptr;
+    // Called before each item, also before one that is then skipped; `index` is its Items() entry.
+    std::function<void(size_t index, const TestItem& item)> onItemStart;
 };
 
 // Runs every item, in config file order, against the main board. When a device does not ACK, its components are

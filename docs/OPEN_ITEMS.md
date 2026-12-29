@@ -133,5 +133,6 @@ QC 軟體只照 config 填的值送出指令，這些問題不影響程式，但
   - 每個 I2C IC 先送 `I2C_PING`，失敗就跳過底下零件（#36）；`MPRLS`、`NPI` 的 STATUS 列入判定（#37）；`TCA9548_INIT` 只看 OK（#38）；回覆比協定文件長時不判 FAIL（#43）。
 - **GUI 準備（2026-12-22，僅於模擬主板驗證）**：連線程式移到 `bt_core`；`QcRunner` 可選擇測項、跳過人工確認、中途停止。
 - **GUI 初版已完成（2026-12-22，僅於模擬主板驗證）**：`boardtest_gui`，見 `GUI.md`。除錯工具（MB RESET、MOD_ID 掃描、I2C 掃描）未做；序號、操作員等報告欄位暫緩（#24）。
+- **除錯 log（2026-12-29，僅於模擬主板驗證）**：每次測試另存同名的 `.log`（設定、每筆封包、操作員回答、判定），格式見 `README.md`。與 Python 測試程式結果不同時，用它比對 SCMD、PAYLOAD、STATUS。
 - **待辦**：接上真實主板，先用 `boardtest` 測，再用 GUI 測。
 - 序列埠只實作 Windows（Win32 API），其他平台只能跑 `selftest` 與 `--mock`。

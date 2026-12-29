@@ -229,7 +229,7 @@ void MainWindow::StartRun(const std::vector<bool>& selected) {
     banner_->ShowRunning(0, itemCount_);
     log_->Append(selected.empty() ? "開始全板測試" : "開始測試選取項");
     SetState(LinkState::Running);
-    worker_->Start(config_, selected, !connection_->WithManual());
+    worker_->Start(config_, configPath_, selected, !connection_->WithManual());
 }
 
 void MainWindow::RunSelected() {

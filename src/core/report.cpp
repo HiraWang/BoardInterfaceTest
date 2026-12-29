@@ -347,15 +347,11 @@ XlsxSheet BuildSheet(const ReportTable& table, bool simulated) {
 
 // Writes `content` to `path` as is, creating the parent directories when needed.
 Status WriteFile(const std::string& path, const std::string& content) {
-    const std::filesystem::path file(path);
-    if (file.has_parent_path()) {
-        std::error_code ec;
-        std::filesystem::create_directories(file.parent_path(), ec);
-        if (ec.value() != 0)
-            return Status::Fail(Err::Io, "cannot create " + file.parent_path().string() + ": " + ec.message());
-    }
+    const Status folder = CreateParentFolder(path);
+    if (!folder.Ok()) return folder;
 
-    std::ofstream stream(file, std::ios::binary | std::ios::trunc);
+    // As a path object like the folder above: MinGW converts non-ASCII names of a plain string differently.
+    std::ofstream stream(std::filesystem::path(path), std::ios::binary | std::ios::trunc);
     if (!stream.is_open()) return Status::Fail(Err::Io, "cannot open " + path);
     stream.write(content.data(), static_cast<std::streamsize>(content.size()));
     stream.close();
@@ -364,6 +360,15 @@ Status WriteFile(const std::string& path, const std::string& content) {
 }
 
 }  // namespace
+
+Status CreateParentFolder(const std::string& path) {
+    const std::filesystem::path folder = std::filesystem::path(path).parent_path();
+    if (folder.empty()) return Status::Success();
+    std::error_code ec;
+    std::filesystem::create_directories(folder, ec);
+    if (ec.value() != 0) return Status::Fail(Err::Io, "cannot create " + folder.string() + ": " + ec.message());
+    return Status::Success();
+}
 
 std::string ReportBaseName(std::time_t startedAt, bool simulated) {
     const std::string prefix = simulated ? "mock_report_" : "report_";

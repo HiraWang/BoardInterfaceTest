@@ -73,6 +73,7 @@ struct UartMaster {
 struct TestConfig {
     std::string profileName;
     std::string schemaVersion;
+    uint32_t textCrc32 = 0;  // CRC-32 of the JSON text (without BOM), tells whether two runs used the same config
     UartMaster uart;
     std::vector<Board> boards;
 };

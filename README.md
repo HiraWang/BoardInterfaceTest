@@ -16,12 +16,15 @@ src/core/   不依賴 Qt 的核心函式庫 bt_core（之後的 Qt GUI 直接重
   test_config.*           載入並檢查測試 config
   qc_runner.*             依 config 逐項測試、判定 PASS / FAIL / SKIP
   report.*                測試結果輸出成 CSV 與 .xlsx 報告
+  run_log.*               除錯用的 .log：邊測邊寫入設定、每筆封包、操作員回答與判定
   xlsx_writer.*           最小的 .xlsx 輸出（不壓縮的 zip + XML），欄寬依資料長度調整
+  crc32.*                 CRC-32（.xlsx 的 zip 與 log 裡的 config 檢查碼）
   mock_main_board.*       模擬主板，沒有硬體也能跑完整流程
   connection.*            連線設定，開啟真實或模擬主板（命令列與之後的 GUI 共用）
 src/cli/main.cpp          命令列程式 boardtest
 src/gui/                  Qt GUI boardtest_gui（main_window、qc_worker、views/ 畫面區塊、widgets/ 共用元件）
 config/                   測試 config（test_config_3boards.json，合作工程師提供）
+cmake/                    建置時產生程式版本（git commit），供 .log 使用
 resources/                cytesi.ico、cytesi.rc（執行檔與視窗的圖示，由 CYTESI logo 產生）
 docs/                     PROTOCOL.md（通訊協定）、OPEN_ITEMS.md（待確認事項）、GUI.md（GUI 需求與設計）、FLOW.md（呼叫流程：命令列到封包）
 ```
@@ -110,7 +113,7 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 
 ### 測試報告
 
-`run` 與 `selftest`（含 `--inject-fault`）每次跑完都會把結果存成兩個檔案：`<執行檔資料夾>/report/report_<YYYYMMDD>_<HHMMSS>.csv`（給程式讀取）與同名的 `.xlsx`（給人看）。使用模擬主板時（`selftest`、`run --mock`、GUI 的「模擬主板」），檔名改為 `mock_report_…`，`.xlsx` 橫幅標示「模擬」。時間為該次測試開始的本機時間，`report/` 不存在時會自動建立，已列入 `.gitignore`。
+`run` 與 `selftest`（含 `--inject-fault`）每次測試都會存成三個同名的檔案：`<執行檔資料夾>/report/report_<YYYYMMDD>_<HHMMSS>.csv`（給程式讀取）、`.xlsx`（給人看）與 `.log`（除錯用，見下方「除錯 log」）。使用模擬主板時（`selftest`、`run --mock`、GUI 的「模擬主板」），檔名改為 `mock_report_…`，`.xlsx` 橫幅標示「模擬」。時間為該次測試開始的本機時間，`report/` 不存在時會自動建立，已列入 `.gitignore`。
 
 版面依合作工程師提供的操作畫面範本，依 config 順序排成三層樹狀：板卡 → IC（device）→ 零件（component，即測項）。
 
@@ -128,6 +131,23 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 - `.xlsx`：最上方是整體結果的橫幅（PASS 綠底、FAIL 紅底、「未完整測試」黃底，括號內為測項（含 `I2C_PING`）的通過 / 失敗數，有 SKIP 時一併列出），接著是標題列與欄位名稱（捲動時固定）；每列依結果著色（PASS 綠、FAIL 紅、SKIP 灰），名稱依層級縮排，IC 與零件列可用 Excel 左側的 +/- 收合；各欄欄寬依該欄最長的資料調整（中文字算兩個字元寬）。
 - CSV：與 `.xlsx` 表格相同的列與欄，最前面多一個「層級」欄（板卡、IC、零件），沒有橫幅、標題與顏色。UTF-8（含 BOM，Excel 直接開啟中文不會亂碼）、CRLF 換行，含逗號或引號的欄位依 RFC 4180 加上引號。
 - 數值與原因的文字與終端機相同（英文）。寫檔失敗只在 stderr 顯示 warning，不影響退出碼。板子序號、操作員尚未記錄（見 `docs/OPEN_ITEMS.md` #24）。
+
+### 除錯 log
+
+`.log` 用來分析結果為何與預期（例如合作工程師的 Python 測試程式）不同，PASS / FAIL 仍以 CSV / `.xlsx` 為準。測試進行中逐行寫入，程式中途當掉也會保留到最後一行；結尾沒有 `result` 代表該次測試沒有跑完。
+
+```
+[1] MB_MCU_V2.2 / POWER_ADC / 24V_DET (PB1)  kind=ADC_PWR
+09:09:11.785  TX  SCMD=0x10 (POWER_STATUS) SEQ=0 PAYLOAD=[-]  RAW=6E 44 03 10 00 00 F9 1B
+09:09:11.785  RX  SCMD=0x10 (POWER_STATUS) SEQ=0 STATUS=0x00 (OK) PAYLOAD=[5D CA ...]  RAW=6E 44 0F ...  after 0 ms
+09:09:11.786  PASS  24.010 V [22.8, 25.2]
+```
+
+- 檔頭：程式版本（git commit，`-dirty` 表示建置時有未提交的修改）、開始時間、config 路徑與 CRC32（內容相同則相同，不含 BOM）、port 與 baud、slave 位址、DTR / RTS（模擬主板不列）、timeout、測試範圍。
+- 每個測項：編號與 I2C 位址，接著是每筆 TX / RX、人工確認的問題與回答（`ASK`、`ANSWER`）、判定結果。`after N ms` 是從送出請求或提問開始算的時間；PC 端收完並找到正確回覆才記錄 RX，所以包含接收時間。
+- `RX (dropped)`：正確回覆之前略過的雜訊或其他封包。`NO VALID REPLY`：逾時，後面是這段時間收到的全部內容。`NOTHING RECEIVED`：完全沒有收到資料。送出前清掉的殘留資料不會記錄。
+- 和 Python 測試程式比對時，比較 SCMD、PAYLOAD、STATUS 即可，不要直接比 RAW：兩邊的 SEQ 起始值不同（PC 端 0、Python 1），CRC 也就不同。其他已知差異：逾時 2000 ms 與 800 ms、DTR / RTS 不啟用與啟用、Python 不檢查回覆的 SEQ、不因人工項目的指令失敗而判 FAIL、`MPRLS` / `NPI` 的 STATUS 只顯示不判定。
+- 與報告相同，寫檔失敗只顯示 warning，不影響測試與退出碼。`send` 與 GUI 的手動收發不會存 log。
 
 ### 退出碼
 

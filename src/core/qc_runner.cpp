@@ -133,6 +133,7 @@ std::vector<ItemResult> QcRunner::Run(const Logger& onResult, const RunOptions& 
     const Device* deadDevice = nullptr;  // the last device whose ACK check failed
     for (size_t i = 0; i < items_.size(); ++i) {
         const TestItem& item = items_[i];
+        if (options.onItemStart) options.onItemStart(i, item);
         ItemResult r;
         r.id = item.id;
         if (!SkipItem(i, options, deadDevice, r)) r = RunItem(item);

@@ -5,6 +5,7 @@
 #include <sstream>
 
 #include "core/hex.h"
+#include "core/crc32.h"
 #include "core/json.h"
 
 namespace bt {
@@ -285,6 +286,7 @@ Result<TestConfig> ParseTestConfig(const std::string& jsonText) {
     if (!root.IsObject()) return Result<TestConfig>::Fail(ConfigError("(root)", "must be an object"));
 
     TestConfig config;
+    config.textCrc32 = Crc32(jsonText);
     Status s = GetString(root, "(root)", "profile_name", false, config.profileName);
     if (s.Ok()) s = GetString(root, "(root)", "schema_version", false, config.schemaVersion);
     if (!s.Ok()) return Result<TestConfig>::Fail(s);

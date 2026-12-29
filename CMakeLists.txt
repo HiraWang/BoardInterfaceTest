@@ -39,6 +39,10 @@ add_library(bt_core STATIC
 	src/core/qc_runner.cpp
 	src/core/report.h
 	src/core/report.cpp
+	src/core/run_log.h
+	src/core/run_log.cpp
+	src/core/crc32.h
+	src/core/crc32.cpp
 	src/core/xlsx_writer.h
 	src/core/xlsx_writer.cpp
 	src/core/mock_main_board.h
@@ -47,6 +51,18 @@ add_library(bt_core STATIC
 	src/core/connection.cpp)
 
 target_include_directories(bt_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+# The debug log names the git commit the program was built from; checked on every build.
+set(BT_GENERATED_DIR ${CMAKE_CURRENT_BINARY_DIR}/generated)
+add_custom_target(bt_build_version
+	COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+		-DTEMPLATE=${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_version.h.in
+		-DOUTPUT=${BT_GENERATED_DIR}/build_version.h
+		-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_version.cmake
+	BYPRODUCTS ${BT_GENERATED_DIR}/build_version.h
+	COMMENT "Checking the build version")
+add_dependencies(bt_core bt_build_version)
+target_include_directories(bt_core PRIVATE ${BT_GENERATED_DIR})
 
 if (MSVC)
 	target_compile_options(bt_core PUBLIC /W4 /permissive- /utf-8)
