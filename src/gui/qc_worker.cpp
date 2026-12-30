@@ -92,7 +92,7 @@ void QcWorker::DoRun(const std::shared_ptr<const TestConfig>& config, const QStr
     if (board_ != nullptr) {
         const std::time_t startedAt = std::time(nullptr);
         const QString basePath = QDir::toNativeSeparators(
-            QDir(reportFolder_).filePath(QString::fromStdString(ReportBaseName(startedAt, simulated_))));
+            QDir(reportFolder_).filePath(QString::fromStdString(ReportBasePath(startedAt, simulated_))));
         RunLog log;
         options.onItemStart = [&log](size_t index, const TestItem& item) { log.StartItem(index, item); };
         RunLogInfo info;

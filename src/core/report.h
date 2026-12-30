@@ -18,9 +18,10 @@ namespace bt {
 // Creates the folder of the file `path` when it does not exist yet.
 Status CreateParentFolder(const std::string& path);
 
-// "report_20261221_143005", from the local time the run started; add ".csv" / ".xlsx" / ".log".
-// `simulated` gives "mock_report_...", in ASCII because the system code page may lack the Chinese characters.
-std::string ReportBaseName(std::time_t startedAt, bool simulated = false);
+// Where the files of one run go, relative to the report folder: "report_20261221_143005/report_20261221_143005", a
+// folder of its own named like the files. From the local time the run started; add ".csv" / ".xlsx" / ".log".
+// `simulated` gives "mock_report_..." for both, in ASCII because the system code page may lack the Chinese characters.
+std::string ReportBasePath(std::time_t startedAt, bool simulated = false);
 
 // Table columns: name, bus, IC / kind, address, MUX, result, description.
 constexpr size_t kReportResultColumn = 5;

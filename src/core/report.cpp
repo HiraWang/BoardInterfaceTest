@@ -384,14 +384,16 @@ Status CreateParentFolder(const std::string& path) {
     return Status::Success();
 }
 
-std::string ReportBaseName(std::time_t startedAt, bool simulated) {
-    const std::string prefix = simulated ? "mock_report_" : "report_";
+std::string ReportBasePath(std::time_t startedAt, bool simulated) {
+    std::string name = simulated ? "mock_report_" : "report_";
     char stamp[32] = {};
     const std::tm* local = std::localtime(&startedAt);
     if (local == nullptr || std::strftime(stamp, sizeof(stamp), "%Y%m%d_%H%M%S", local) == 0) {
-        return prefix + "unknown_time";
+        name += "unknown_time";
+    } else {
+        name += stamp;
     }
-    return prefix + stamp;
+    return name + "/" + name;
 }
 
 const std::vector<std::string>& ReportColumns() { return kColumns; }

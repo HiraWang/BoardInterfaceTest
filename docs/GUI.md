@@ -75,7 +75,7 @@
 - 開啟程式時自動載入預設 config；port 以「開啟 UART1」按鈕開啟，再按一次斷線。
 - 選擇 config 檔（預設為執行檔旁的 `config/test_config_3boards.json`），載入失敗時顯示錯誤訊息（含檔名與行號），原本的 config 繼續使用。連線中不能更換 config，要先斷線。
 - COM port 下拉選單，內容來自 `SerialPort::ListPorts()`，提供「重新整理」按鈕。config 指定的 port 不存在時不自動改選別的 port，由操作員選擇。
-- port 選單最後固定有「模擬主板」，不接硬體也能操作；不會自動選到。使用時橫幅、Log 結果與 `.xlsx` 橫幅標示「模擬」，報告檔名為 `mock_report_<日期>_<時間>`。在真實與模擬主板之間切換時，畫面上的舊結果會清除。
+- port 選單最後固定有「模擬主板」，不接硬體也能操作；不會自動選到。使用時橫幅、Log 結果與 `.xlsx` 橫幅標示「模擬」，報告資料夾與檔名為 `mock_report_<日期>_<時間>`。在真實與模擬主板之間切換時，畫面上的舊結果會清除。
 - baud、mod_id、mcu_id 預設帶入 config 的 `uart_master`，可以修改（對應 CLI 的 `--port`、`--baud`、`--mod-id`、`--mcu-id`）。
 - timeout 與 DTR / RTS 不放在畫面上，與 CLI 預設相同（timeout 2000 ms，見 #8；DTR / RTS 都不啟用，見 #10）。範本依 pyserial 預設會啟用兩者，不要照抄（#41）。
 - 開 port 失敗時顯示錯誤訊息，不進入測試。
@@ -103,8 +103,8 @@
 - 測試結束後在總結果橫幅（工具列與清單之間）顯示結果，與 `.xlsx` 報告相同：整體 PASS / FAIL（大字，綠底 / 紅底）與通過 / 失敗 / SKIP 數量。
 - 沒有 FAIL、但有任何 SKIP（只測一部分、中途停止、config 停用等）時，橫幅顯示黃底的「未完整測試」，不顯示 PASS；`.xlsx` 報告相同。
 - 失敗項目列在 Log，內容與 CLI 最後的失敗列表相同；清單自動捲到第一個 FAIL。
-- 報告存檔：與 CLI 相同，跑完呼叫 `WriteCsvReport()`、`WriteXlsxReport()`（`report.h`）存到執行檔旁的 `report/report_<日期>_<時間>.csv` / `.xlsx`；板子序號、操作員暫不加（#24）。範本的「匯出報告」是手動存 CSV 與 JSON；GUI 已自動存檔，按鈕改成開啟報告資料夾。
-- 除錯 log：與 CLI 相同，測試時由 `QcWorker` 以 `RunLog`（`run_log.h`）邊測邊寫入同名的 `.log`，格式見 `README.md`；只測選取項、中途停止時也會存。
+- 報告存檔：與 CLI 相同，跑完呼叫 `WriteCsvReport()`、`WriteXlsxReport()`（`report.h`）存到執行檔旁 `report/` 下該次測試的資料夾 `report_<日期>_<時間>/`，檔名與資料夾相同；板子序號、操作員暫不加（#24）。範本的「匯出報告」是手動存 CSV 與 JSON；GUI 已自動存檔，按鈕改成開啟報告資料夾。
+- 除錯 log：與 CLI 相同，測試時由 `QcWorker` 以 `RunLog`（`run_log.h`）邊測邊寫入同一個資料夾的 `.log`，格式見 `README.md`；只測選取項、中途停止時也會存。
 - 換板重測：結束後可直接再按「開始」測下一塊板，不必重新選 config 或重開 port。
 
 ### 6. Log 與手動收發

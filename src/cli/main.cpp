@@ -40,7 +40,7 @@ namespace {
 // Defaults, keep in sync with the help text and README.md (kDefaultTimeoutMs is in core/connection.h).
 // The default config and the reports are beside boardtest.exe, wherever the command is run from.
 const char* const kDefaultConfigPath = "config/test_config_3boards.json";  // relative to the executable
-const char* const kReportDir = "report";  // relative to the executable: report_<date>_<time>.csv / .xlsx / .log
+const char* const kReportDir = "report";  // relative to the executable, see ReportBasePath()
 
 // Folder holding the running executable; falls back to the folder of argv[0].
 std::filesystem::path ExecutableDir(const char* argv0) {
@@ -146,8 +146,8 @@ void Usage() {
         "  --mock             use the simulated main board instead of a COM port\n"
         "  --verbose          print every TX / RX frame\n"
         "\n"
-        "run / selftest save report/report_<YYYYMMDD>_<HHMMSS>.csv, .xlsx and .log\n"
-        "beside boardtest.exe (.log: every frame and result, for debugging)\n"
+        "run / selftest save report_<YYYYMMDD>_<HHMMSS>.csv, .xlsx and .log in a folder of the same name\n"
+        "under report/ beside boardtest.exe (.log: every frame and result, for debugging)\n"
         "\n"
         "exit code: 0 all passed, 1 test failure, 2 usage / config / port error, 3 nothing failed but items were "
         "skipped");
@@ -332,7 +332,7 @@ int RunQc(MainBoard& board, const TestConfig& config, const QcRunner::Prompt& pr
 
     const std::time_t startedAt = std::time(nullptr);
     const std::string reportBase =
-        BesideExecutable(a.exeDir, std::string(kReportDir) + "/" + ReportBaseName(startedAt, useMock));
+        BesideExecutable(a.exeDir, std::string(kReportDir) + "/" + ReportBasePath(startedAt, useMock));
     RunLog log;
     RunOptions options;
     options.onItemStart = [&log](size_t index, const TestItem& item) { log.StartItem(index, item); };

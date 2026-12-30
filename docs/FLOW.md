@@ -45,7 +45,7 @@ boardtest run --port COM22
              └ InRange(min, max) ?                      out of range → Fail(r, ...)
          ├ onResult(r) → PrintResult                    main.cpp          one report line per item
          ├ results → count PASS/FAIL/SKIP, exit code    main.cpp          0 all pass, 1 any FAIL, 3 no FAIL but SKIP
-         └ WriteCsvReport / WriteXlsxReport(results)    report.cpp        report/report_<date>_<time>.csv / .xlsx
+         └ WriteCsvReport / WriteXlsxReport(results)    report.cpp        report/<name>/<name>.csv / .xlsx, name = report_<date>_<time>
          （RunLog 從開始到結束逐行寫入同名的 .log：onItemStart、trace、Prompt、onResult       run_log.cpp）
 ```
 
@@ -129,7 +129,7 @@ TX  6E 44 03 10 00 00 F9 1B
 以 Big-Endian 讀出 5 個 uint16（mV）與 1 個 uint8，回傳 `PowerReading`。
 
 **14. 判定與報告**（`RunAdcPower()` → `RunQc()`）
-`RunAdcPower` 依 key 取值、換算伏特、與範圍比對；`Run()` 每完成一個測項就透過 `onResult` 呼叫 `PrintResult` 印出一行，全部跑完後統計 PASS / FAIL / SKIP 並決定退出碼，最後以 `WriteCsvReport()`、`WriteXlsxReport()`（`report.cpp`）把所有結果寫成 `report/report_<日期>_<時間>.csv` 與 `.xlsx`（模擬主板為 `mock_report_…`）。測試期間 `RunLog`（`run_log.cpp`）同時把每筆 TX / RX、操作員回答與判定逐行寫入同名的 `.log`，供除錯使用。
+`RunAdcPower` 依 key 取值、換算伏特、與範圍比對；`Run()` 每完成一個測項就透過 `onResult` 呼叫 `PrintResult` 印出一行，全部跑完後統計 PASS / FAIL / SKIP 並決定退出碼，最後以 `WriteCsvReport()`、`WriteXlsxReport()`（`report.cpp`）把所有結果寫進 `report/report_<日期>_<時間>/` 資料夾，檔名與資料夾相同，副檔名為 `.csv` 與 `.xlsx`（模擬主板為 `mock_report_…`）。測試期間 `RunLog`（`run_log.cpp`）同時把每筆 TX / RX、操作員回答與判定逐行寫入同名的 `.log`，供除錯使用。
 
 實際的回覆封包：
 

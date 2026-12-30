@@ -44,13 +44,13 @@ docs/                     PROTOCOL.md（通訊協定）、OPEN_ITEMS.md（待確
 1. 選擇 COM port，按「開啟 UART1」。沒有主板時選「模擬主板」，可以操作完整流程。
 2. 按「全板測試」；或在清單選取板卡、IC、零件（可用 Ctrl / Shift 多選）後按「單測選取項」。
 3. 人工確認項目會跳出對話框，按 YES 或 NO；關閉對話框視為 NO。
-4. 橫幅顯示結果，報告自動存到 `report/`。沒有失敗、但有任何項目 SKIP（只測一部分、中途停止、config 停用等）時顯示「未完整測試」，不會顯示 PASS。
+4. 橫幅顯示結果，報告自動存到 `report/` 下該次測試的資料夾。沒有失敗、但有任何項目 SKIP（只測一部分、中途停止、config 停用等）時顯示「未完整測試」，不會顯示 PASS。
 
 | 參數 | 說明 |
 |---|---|
 | `--config FILE` | 啟動時載入的 config，預設為執行檔旁的 `config/test_config_3boards.json` |
 
-「模擬主板」固定列在 COM port 選單最後，不會自動選到。使用時橫幅與 `.xlsx` 報告都標示「模擬」（例如「模擬 PASS」），報告檔名為 `mock_report_<日期>_<時間>`，不會與真實測試的報告混淆。`.csv` 只從檔名區分。
+「模擬主板」固定列在 COM port 選單最後，不會自動選到。使用時橫幅與 `.xlsx` 報告都標示「模擬」（例如「模擬 PASS」），報告資料夾與檔名為 `mock_report_<日期>_<時間>`，不會與真實測試的報告混淆。`.csv` 只從檔名區分。
 
 ## 釋出給 QC 廠商
 
@@ -113,7 +113,7 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 
 ### 測試報告
 
-`run` 與 `selftest`（含 `--inject-fault`）每次測試都會存成三個同名的檔案：`<執行檔資料夾>/report/report_<YYYYMMDD>_<HHMMSS>.csv`（給程式讀取）、`.xlsx`（給人看）與 `.log`（除錯用，見下方「除錯 log」）。使用模擬主板時（`selftest`、`run --mock`、GUI 的「模擬主板」），檔名改為 `mock_report_…`，`.xlsx` 橫幅標示「模擬」。時間為該次測試開始的本機時間，`report/` 不存在時會自動建立，已列入 `.gitignore`。
+`run` 與 `selftest`（含 `--inject-fault`）每次測試都會在 `<執行檔資料夾>/report/` 下建立一個資料夾 `report_<YYYYMMDD>_<HHMMSS>/`，裡面是三個與資料夾同名的檔案：`.csv`（給程式讀取）、`.xlsx`（給人看）與 `.log`（除錯用，見下方「除錯 log」）。使用模擬主板時（`selftest`、`run --mock`、GUI 的「模擬主板」），資料夾與檔名改為 `mock_report_…`，`.xlsx` 橫幅標示「模擬」。時間為該次測試開始的本機時間，`report/` 不存在時會自動建立，已列入 `.gitignore`。
 
 版面依合作工程師提供的操作畫面範本，依 config 順序排成三層樹狀：板卡 → IC（device）→ 零件（component，即測項）。
 
