@@ -19,7 +19,7 @@
   - `src/cli/`：命令列程式 `boardtest`。
   - `src/gui/`：Qt GUI `boardtest_gui`（`BT_BUILD_GUI=ON` 才建置）。QtWidgets 手寫布局，不用 QML；共用元件類別以 `Cytesi` 開頭（如 `CytesiTree`）。只參考 `MCUControllerCPP` 的配色與風格，不複製其程式碼、圖示與 MET logo。
   - `config/`：測試 config（合作工程師提供，修改前要先確認）。
-  - `docs/`：`PROTOCOL.md`（通訊協定）、`OPEN_ITEMS.md`（待確認事項）、`GUI.md`（GUI 需求與開發方式）、`FLOW.md`（以第一個測項為例，說明命令列到封包、回覆解析與判定的呼叫流程）。
+  - `docs/`：`PROTOCOL.md`（通訊協定）、`OPEN_ITEMS.md`（待確認事項）、`GUI.md`（GUI 需求與開發方式）、`FLOW.md`（以第一個測項為例，說明命令列到封包、回覆解析與判定的呼叫流程）、`USER_GUIDE.md`（測試員使用說明書，只寫 GUI 操作與判定）、`ENGINEER_GUIDE.md`（工程說明書：安裝、設定、命令列、故障分析）；兩份說明書用正式文件體例，操作方式、訊息文字或測項改變時要同步更新。
 - **單向依賴鏈**：
   `main.cpp` → `QcRunner` → `MainBoard` → `frame` / `protocol` → `ITransport` ← `SerialPort` / `MockTransport`（含 `MockMainBoard`）；`QcRunner` 另讀 `TestConfig`（`test_config` → `json`）。
   - `MainBoard`：唯一對主板的 API，一次呼叫 = 一筆請求與回應；上層不得自己組封包。
@@ -30,7 +30,7 @@
   - 多 byte 欄位 Big-Endian；CRC16（Modbus）低位元組先送。
   - I2C 位址一律 **7-bit**；`mux_addr = 0x00` 表示不經過多工器。
   - 報告對齊：`ItemId`（board、device、component）由 `main.cpp` 依最寬欄位自動對齊，勿手動拼接空白。
-  - 退出碼：`0` 全部通過（含 SKIP）、`1` 有測項失敗、`2` 用法、config 或連線錯誤。
+  - 退出碼：`0` 全部通過、`1` 有測項失敗、`2` 用法、config 或連線錯誤、`3` 未完整測試（沒有失敗，但有 SKIP）。
   - CMake：`CMakeLists.txt` 沿用 `MCUControllerCPP` 風格；Qt 僅在 `BT_BUILD_GUI=ON` 時載入。
 - **命名慣例**：
   - 函式與方法（含單字名稱與 static 工廠）一律 **PascalCase**：`ToHex()`、`ReadPowerStatus()`、`Ok()`、`Status::Fail()`。

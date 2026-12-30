@@ -111,15 +111,12 @@ bool QcRunner::SkipItem(size_t index, const RunOptions& options, const Device* d
         r.detail = "disabled in the config";
     } else if (!IsSelected(index, options)) {
         r.detail = "not selected";
-        r.leftOut = true;
     } else if (item.component != nullptr && item.device == deadDevice) {
         r.detail = "not tested, the IC did not pass I2C_PING";
     } else if (options.skipManual && isManual) {
         r.detail = "manual items are left out";
-        r.leftOut = true;
     } else if (Cancelled()) {
         r.detail = "not tested, the run was stopped";
-        r.leftOut = true;
     } else {
         return false;
     }
@@ -266,7 +263,6 @@ void QcRunner::RunManual(const TestItem& item, ItemResult& r) {
         // Nobody judged the part, so it is neither good nor bad.
         r.outcome = Outcome::Skip;
         r.detail = "the run was stopped before the operator answered";
-        r.leftOut = true;
     } else {
         r.measured += confirmed ? ", operator: YES" : ", operator: NO";
         if (!confirmed) Fail(r, "operator did not confirm the action");

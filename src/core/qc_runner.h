@@ -38,9 +38,6 @@ struct ItemResult {
     Outcome outcome = Outcome::Pass;
     std::string measured;  // what the board reported, decoded, with the limits
     std::string detail;    // why it failed / was skipped
-    // Skipped although the config asks for it: not selected, manual items left out, or the run was stopped. The board
-    // as a whole must then not be called good.
-    bool leftOut = false;
 };
 
 // What to run; the defaults run every item. Items left out are reported as SKIP.

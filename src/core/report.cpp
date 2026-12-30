@@ -26,7 +26,7 @@ struct Tally {
     bool anyPass = false;
     bool anyComponentPass = false;  // anyPass without the ACK checks
     bool anyFail = false;
-    bool anyLeftOut = false;
+    bool anySkip = false;
     bool anyPending = false;
 
     // nullptr: the item has no result yet.
@@ -40,13 +40,13 @@ struct Tally {
             if (r->id.component != kAckCheckName) anyComponentPass = true;
         }
         if (r->outcome == Outcome::Fail) anyFail = true;
-        if (r->leftOut) anyLeftOut = true;
+        if (r->outcome == Outcome::Skip) anySkip = true;
     }
     void Add(const Tally& other) {
         anyPass = anyPass || other.anyPass;
         anyComponentPass = anyComponentPass || other.anyComponentPass;
         anyFail = anyFail || other.anyFail;
-        anyLeftOut = anyLeftOut || other.anyLeftOut;
+        anySkip = anySkip || other.anySkip;
         anyPending = anyPending || other.anyPending;
     }
     Outcome Summary() const {
@@ -54,7 +54,7 @@ struct Tally {
         if (anyPass) return Outcome::Pass;
         return Outcome::Skip;  // nothing ran: disabled, left out or empty
     }
-    bool Incomplete() const { return Summary() == Outcome::Pass && anyLeftOut; }
+    bool Incomplete() const { return Summary() == Outcome::Pass && anySkip; }
     const char* Text(RowLevel level) const {
         switch (Summary()) {
             case Outcome::Pass:
@@ -463,7 +463,7 @@ ReportTable BuildReportTable(const TestConfig& config, const std::vector<ItemRes
 
     if (total.anyFail) {
         table.verdict = Verdict::Fail;
-    } else if (total.anyLeftOut || total.anyPending) {
+    } else if (total.anySkip || total.anyPending || !total.anyPass) {
         table.verdict = Verdict::Incomplete;
     }
     return table;

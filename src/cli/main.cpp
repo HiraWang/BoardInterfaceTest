@@ -149,7 +149,8 @@ void Usage() {
         "run / selftest save report/report_<YYYYMMDD>_<HHMMSS>.csv, .xlsx and .log\n"
         "beside boardtest.exe (.log: every frame and result, for debugging)\n"
         "\n"
-        "exit code: 0 all passed (SKIP included), 1 test failure, 2 usage / config / port error");
+        "exit code: 0 all passed, 1 test failure, 2 usage / config / port error, 3 nothing failed but items were "
+        "skipped");
 }
 
 // ---------------------------------------------------------------------------
@@ -293,6 +294,31 @@ void PrintReportSaved(const std::string& path, const Status& saved) {
     }
 }
 
+const char* ResultText(Verdict verdict) {
+    switch (verdict) {
+        case Verdict::Pass:
+            return "PASS";
+        case Verdict::Fail:
+            return "FAIL";
+        case Verdict::Incomplete:
+            return "INCOMPLETE (some items were not tested)";
+    }
+    return "?";
+}
+
+// 2 is used for usage, config and port errors.
+int ExitCode(Verdict verdict) {
+    switch (verdict) {
+        case Verdict::Pass:
+            return 0;
+        case Verdict::Fail:
+            return 1;
+        case Verdict::Incomplete:
+            return 3;
+    }
+    return 1;
+}
+
 // "COM22 @ 921600"
 std::string LinkText(const Connection& conn, bool useMock) {
     if (useMock) return "simulated main board";
@@ -335,36 +361,22 @@ int RunQc(MainBoard& board, const TestConfig& config, const QcRunner::Prompt& pr
         options);
     board.SetTrace(nullptr);  // it refers to `log`
 
-    int pass = 0, fail = 0, skip = 0;
-    for (const ItemResult& r : results) {
-        switch (r.outcome) {
-            case Outcome::Pass:
-                ++pass;
-                break;
-            case Outcome::Fail:
-                ++fail;
-                break;
-            case Outcome::Skip:
-                ++skip;
-                break;
-        }
-    }
-
-    if (fail != 0) {
+    const ReportTable table = BuildReportTable(config, results);
+    if (table.fail != 0) {
         std::printf("\nfailed items:\n");
         for (const ItemResult& r : results) {
             if (r.outcome == Outcome::Fail) PrintResult(r, widths);
         }
     }
-    std::printf("\n%d passed, %d failed, %d skipped\n", pass, fail, skip);
-    std::printf("RESULT: %s\n", fail == 0 ? "PASS" : "FAIL");
+    std::printf("\n%d passed, %d failed, %d skipped\n", table.pass, table.fail, table.skip);
+    std::printf("RESULT: %s\n", ResultText(table.verdict));
 
     PrintReportSaved(reportBase + ".csv", WriteCsvReport(reportBase + ".csv", config, results));
     PrintReportSaved(reportBase + ".xlsx", WriteXlsxReport(reportBase + ".xlsx", config, results, useMock));
     Status logSaved = logOpened;
-    if (logOpened.Ok()) logSaved = log.Close(BuildReportTable(config, results));
+    if (logOpened.Ok()) logSaved = log.Close(table);
     PrintReportSaved(reportBase + ".log", logSaved);
-    return fail == 0 ? 0 : 1;
+    return ExitCode(table.verdict);
 }
 
 // ---------------------------------------------------------------------------
@@ -399,7 +411,7 @@ int CmdSelftest(const Args& a) {
     if (!injectFault) return rc;
 
     // With faults injected, the run is only correct if the runner reported failures.
-    const bool detected = rc != 0;
+    const bool detected = rc == ExitCode(Verdict::Fail);
     std::puts(detected ? "(fault injection: failures above are expected, the runner caught them)"
                        : "BUG: injected fault was not detected");
     return detected ? 0 : 1;

@@ -44,7 +44,7 @@ boardtest run --port COM22
              ├ mV / 1000 → volts, fill r.measured       "24.010 V [22.8, 25.2]"
              └ InRange(min, max) ?                      out of range → Fail(r, ...)
          ├ onResult(r) → PrintResult                    main.cpp          one report line per item
-         ├ results → count PASS/FAIL/SKIP, exit code    main.cpp          0 all pass, 1 any FAIL
+         ├ results → count PASS/FAIL/SKIP, exit code    main.cpp          0 all pass, 1 any FAIL, 3 no FAIL but SKIP
          └ WriteCsvReport / WriteXlsxReport(results)    report.cpp        report/report_<date>_<time>.csv / .xlsx
          （RunLog 從開始到結束逐行寫入同名的 .log：onItemStart、trace、Prompt、onResult       run_log.cpp）
 ```

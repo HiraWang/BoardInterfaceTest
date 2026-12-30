@@ -101,7 +101,7 @@
 
 ### 5. 結果與報告
 - 測試結束後在總結果橫幅（工具列與清單之間）顯示結果，與 `.xlsx` 報告相同：整體 PASS / FAIL（大字，綠底 / 紅底）與通過 / 失敗 / SKIP 數量。
-- 只測一部分或中途停止、且沒有 FAIL 時，橫幅顯示黃底的「未完整測試」，不顯示 PASS；`.xlsx` 報告相同。
+- 沒有 FAIL、但有任何 SKIP（只測一部分、中途停止、config 停用等）時，橫幅顯示黃底的「未完整測試」，不顯示 PASS；`.xlsx` 報告相同。
 - 失敗項目列在 Log，內容與 CLI 最後的失敗列表相同；清單自動捲到第一個 FAIL。
 - 報告存檔：與 CLI 相同，跑完呼叫 `WriteCsvReport()`、`WriteXlsxReport()`（`report.h`）存到執行檔旁的 `report/report_<日期>_<時間>.csv` / `.xlsx`；板子序號、操作員暫不加（#24）。範本的「匯出報告」是手動存 CSV 與 JSON；GUI 已自動存檔，按鈕改成開啟報告資料夾。
 - 除錯 log：與 CLI 相同，測試時由 `QcWorker` 以 `RunLog`（`run_log.h`）邊測邊寫入同名的 `.log`，格式見 `README.md`；只測選取項、中途停止時也會存。
@@ -136,7 +136,7 @@
 - `cancel`：由 UI thread 設為 `true` 即停止。執行中的那一項會跑完並關閉輸出，不在一筆請求的中途中斷。
 - 沒有執行的項目一律回報為 SKIP，`detail` 寫明原因。操作員回答前就停止的測項也是 SKIP，不算 FAIL。
 - 結果固定與 `Items()` 一一對應，`Logger` 也依序呼叫，所以 GUI 由已收到的筆數就知道目前執行到哪一項。
-- 沒有 FAIL、但有項目因為沒選取、跳過人工確認或停止而沒測時，`ItemResult::leftOut` 為 `true`，`ReportTable::verdict` 為 `Incomplete`；所屬的 IC 與板卡列有 PASS 時，`ReportRow::incomplete` 為 `true`，顯示黃底「未完整」，不顯示 PASS。範本在這種情況顯示 PASS（板卡為「整板良品」），這裡刻意不同。config 停用的項目不算。
+- 沒有 FAIL、但有任何項目 SKIP（不論原因，包含 config 停用）時，`ReportTable::verdict` 為 `Incomplete`；所屬的 IC 與板卡列有 PASS 時，`ReportRow::incomplete` 為 `true`，顯示黃底「未完整」，不顯示 PASS。範本在這種情況顯示 PASS（板卡為「整板良品」），這裡刻意不同。
 
 ### 4. 連線（已完成）
 原本在 `main.cpp` 的連線程式已移到 `src/core/connection.*`，命令列工具與 GUI 共用：

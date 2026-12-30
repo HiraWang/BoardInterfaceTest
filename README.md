@@ -26,7 +26,7 @@ src/gui/                  Qt GUI boardtest_gui（main_window、qc_worker、views
 config/                   測試 config（test_config_3boards.json，合作工程師提供）
 cmake/                    建置時產生程式版本（git commit），供 .log 使用
 resources/                cytesi.ico、cytesi.rc（執行檔與視窗的圖示，由 CYTESI logo 產生）
-docs/                     PROTOCOL.md（通訊協定）、OPEN_ITEMS.md（待確認事項）、GUI.md（GUI 需求與設計）、FLOW.md（呼叫流程：命令列到封包）、HARDWARE_TEST.md（上板測試流程）
+docs/                     PROTOCOL.md（通訊協定）、OPEN_ITEMS.md（待確認事項）、GUI.md（GUI 需求與設計）、FLOW.md（呼叫流程：命令列到封包）、HARDWARE_TEST.md（上板測試流程）、USER_GUIDE.md（使用說明書：測試員）、ENGINEER_GUIDE.md（工程說明書：安裝、設定、故障分析）
 ```
 
 ## 建置（VS Code）
@@ -44,7 +44,7 @@ docs/                     PROTOCOL.md（通訊協定）、OPEN_ITEMS.md（待確
 1. 選擇 COM port，按「開啟 UART1」。沒有主板時選「模擬主板」，可以操作完整流程。
 2. 按「全板測試」；或在清單選取板卡、IC、零件（可用 Ctrl / Shift 多選）後按「單測選取項」。
 3. 人工確認項目會跳出對話框，按 YES 或 NO；關閉對話框視為 NO。
-4. 橫幅顯示結果，報告自動存到 `report/`。只測一部分或中途停止時顯示「未完整測試」，不會顯示 PASS。
+4. 橫幅顯示結果，報告自動存到 `report/`。沒有失敗、但有任何項目 SKIP（只測一部分、中途停止、config 停用等）時顯示「未完整測試」，不會顯示 PASS。
 
 | 參數 | 說明 |
 |---|---|
@@ -127,7 +127,7 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 | 結果 | 彙總（另有 `未完整`） | 彙總（另有 `未完整`） | `PASS`、`FAIL`、`SKIP` |
 | STM32 回傳數值 / 判定說明 | 彙總說明 | 彙總說明 | 讀到的數值與判定範圍；失敗或 SKIP 時以 `; ` 接上原因 |
 
-- 板卡與 IC 列的結果由底下的零件彙總：有任何 FAIL 就是 FAIL（「有不良項目」），測過的都通過就是 PASS（「全部通過」），全部 SKIP 時為 SKIP（「未測試」）。沒有 FAIL、但有項目因為沒選取、跳過人工確認或中途停止而沒測時為「未完整」（「已測項目通過，部分項目未測」；只有 `I2C_PING` 通過、零件都沒測時為「零件未測試」），不會顯示 PASS；config 停用的項目不算沒測。I2C 板卡的 IC 列另包含 `I2C_PING` 的結果，說明欄前面會加上「I2C ACK OK」或「NACK / 無回應」。
+- 板卡與 IC 列的結果由底下的零件彙總：有任何 FAIL 就是 FAIL（「有不良項目」），測過的都通過就是 PASS（「全部通過」），全部 SKIP 時為 SKIP（「未測試」）。沒有 FAIL、但有項目 SKIP（不論原因：沒選取、跳過人工確認、中途停止或 config 停用）時為「未完整」（「已測項目通過，部分項目未測」；只有 `I2C_PING` 通過、零件都沒測時為「零件未測試」），不會顯示 PASS。整體結果用同一規則：有 FAIL 就是 FAIL，沒有 FAIL 但有 SKIP（包含全部 SKIP）就是「未完整測試」，全部通過才是 PASS；命令列的 `RESULT` 依序顯示 `FAIL`、`INCOMPLETE`、`PASS`。I2C 板卡的 IC 列另包含 `I2C_PING` 的結果，說明欄前面會加上「I2C ACK OK」或「NACK / 無回應」。
 - `.xlsx`：最上方是整體結果的橫幅（PASS 綠底、FAIL 紅底、「未完整測試」黃底，括號內為測項（含 `I2C_PING`）的通過 / 失敗數，有 SKIP 時一併列出），接著是標題列與欄位名稱（捲動時固定）；每列依結果著色（PASS 綠、FAIL 紅、SKIP 灰、未完整黃），名稱依層級縮排，IC 與零件列可用 Excel 左側的 +/- 收合；各欄欄寬依該欄最長的資料調整（中文字算兩個字元寬）。
 - CSV：與 `.xlsx` 表格相同的列與欄，最前面多一個「層級」欄（板卡、IC、零件），沒有橫幅、標題與顏色。UTF-8（含 BOM，Excel 直接開啟中文不會亂碼）、CRLF 換行，含逗號或引號的欄位依 RFC 4180 加上引號。
 - 數值與原因的文字與終端機相同（英文）。寫檔失敗只在 stderr 顯示 warning，不影響退出碼。板子序號、操作員尚未記錄（見 `docs/OPEN_ITEMS.md` #24）。
@@ -151,11 +151,11 @@ boardtest run --port COM22 --verbose     # 印出每一筆 TX / RX 封包，排�
 
 ### 退出碼
 
-0 全部通過（含 SKIP）、1 有測項失敗、2 用法、config 或連線錯誤。
+0 全部通過、1 有測項失敗、2 用法、config 或連線錯誤、3 未完整測試（沒有失敗，但有項目 SKIP）。
 
 ## 測試 config
 
-結構為 `boards[] → devices[] → components[]`，**每個 component 是一個測項**（I2C 板卡的每個 device 另有一個 `I2C_PING` 測項），依檔案順序執行。`board` 或 `device` 的 `enabled` 為 `false` 時，底下的測項顯示 SKIP。device 提供 `bus_id`、`addr`、`mux_addr`、`mux_ch`（`mux_addr = 0x00` 表示不經過多工器）；數字可寫成 JSON 數字或字串（`"0x40"`）。`bus_type`（board）為 `"I2C"` 時，底下每個 device 會先測 `I2C_PING`，省略或其他值則不測。`bus`（board）與 `ic`（device）只用於報告顯示，可省略。config 有錯（缺欄位、超出範圍、未知 `kind`）時程式直接停止並指出位置。
+結構為 `boards[] → devices[] → components[]`，**每個 component 是一個測項**（I2C 板卡的每個 device 另有一個 `I2C_PING` 測項），依檔案順序執行。`board` 或 `device` 的 `enabled` 為 `false` 時，底下的測項顯示 SKIP，整體結果最多為「未完整測試」；只測部分板子時若要得到 PASS，要使用不含其他板子的 config。device 提供 `bus_id`、`addr`、`mux_addr`、`mux_ch`（`mux_addr = 0x00` 表示不經過多工器）；數字可寫成 JSON 數字或字串（`"0x40"`）。`bus_type`（board）為 `"I2C"` 時，底下每個 device 會先測 `I2C_PING`，省略或其他值則不測。`bus`（board）與 `ic`（device）只用於報告顯示，可省略。config 有錯（缺欄位、超出範圍、未知 `kind`）時程式直接停止並指出位置。
 
 ## 測項
 
